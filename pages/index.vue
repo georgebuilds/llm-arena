@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { storeToRefs } from "pinia";
 import { useLoadout, type ArenaStage } from "~/stores/loadout";
 import { useSettingsStore } from "~/stores/settings";
@@ -9,8 +9,9 @@ import BriefingStage from "~/components/arena/BriefingStage.vue";
 import FightStage from "~/components/arena/FightStage.vue";
 
 const foley = useFoley();
-// Initialize from persisted mute state — useFoley() hydrated it from localStorage.
-const audioOn = ref(!foley.isMuted());
+// Default to true during SSR to avoid hydration mismatch; synced from
+// localStorage in onMounted alongside settings and loadout hydration.
+const audioOn = ref(true);
 function toggleAudio() {
   audioOn.value = !audioOn.value;
   foley.setMuted(!audioOn.value);
@@ -51,7 +52,11 @@ function onDocClick(e: MouseEvent) {
   if (!t.closest(".key-popover") && !t.closest(".notch-key")) keyOpen.value = false;
 }
 function onDocKey(e: KeyboardEvent) {
-  if (e.key === "Escape" && keyOpen.value) keyOpen.value = false;
+  if (e.key === "Escape" && keyOpen.value) {
+    e.preventDefault();
+    e.stopPropagation();
+    keyOpen.value = false;
+  }
 }
 
 useSeoMeta({
@@ -92,9 +97,11 @@ function updateViewport() {
   viewport.value = `${window.innerWidth} × ${window.innerHeight}`;
 }
 onMounted(() => {
-  // Random model picks + history hydrate run client-only (after SSR
-  // hydration) so the server-rendered HTML stays deterministic. WheelStack
-  // watches modelIdx/maskIdx and snaps to the new index when init lands.
+  // Hydrate persisted API key, audio mute state, random model picks, and bout
+  // history client-only (after SSR hydration) so the prerendered HTML stays
+  // deterministic and saved settings survive page refreshes.
+  settings.hydrateFromStorage();
+  audioOn.value = !foley.isMuted();
   loadout.init();
   updateViewport();
   window.addEventListener("resize", updateViewport);
