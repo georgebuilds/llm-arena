@@ -305,7 +305,7 @@ async function toVerdict(myRun: number) {
       // Judge failed — log and fall through to mock so the bout still resolves
       const err = e as { name?: string; message?: string };
       if (unmounted || myRun !== runSeq || ctrl.signal.aborted || err.name === "AbortError") {
-        deliberating.value = false;
+        if (myRun === runSeq) deliberating.value = false;
         return;
       }
       console.error("[judge]", err.message ?? e);

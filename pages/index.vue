@@ -59,11 +59,6 @@ function onDocKey(e: KeyboardEvent) {
   }
 }
 
-useSeoMeta({
-  title: "LLM Arena — pit two language models against each other",
-  description: "Choose your champion.",
-});
-
 definePageMeta({ layout: false });
 
 const loadout = useLoadout();
@@ -596,7 +591,7 @@ onBeforeUnmount(() => {
 /* engage gate, hide the experience */
 @media (max-width: 1023px), (max-height: 580px) {
   .desktop-gate { display: flex; }
-  .bg-grid, .bg-vignette,
+  .bg-grid, .bg-vignette, .notch, .key-popover,
   :deep(.stage), :deep(.briefing), :deep(.fight) {
     display: none !important;
   }
