@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { useId } from "vue";
 import type { BrandKey } from "~/data/arena";
 
 defineProps<{ brand: BrandKey }>();
+const gemGradientId = `brandLogoGem-${useId()}`;
 </script>
 
 <template>
@@ -36,7 +38,7 @@ defineProps<{ brand: BrandKey }>();
 
     <g v-else-if="brand === 'gemini'">
       <defs>
-        <linearGradient id="brandLogoGem" x1="0" y1="0" x2="1" y2="1">
+        <linearGradient :id="gemGradientId" x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%"  stop-color="#4796ff" />
           <stop offset="55%" stop-color="#bd6cd0" />
           <stop offset="100%" stop-color="#ff7a8e" />
@@ -44,7 +46,7 @@ defineProps<{ brand: BrandKey }>();
       </defs>
       <path
         d="M 0,-17 C 2,-6 6,-2 17,0 C 6,2 2,6 0,17 C -2,6 -6,2 -17,0 C -6,-2 -2,-6 0,-17 Z"
-        fill="url(#brandLogoGem)"
+        :fill="`url(#${gemGradientId})`"
       />
     </g>
 

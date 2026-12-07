@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onBeforeUnmount, onMounted, ref } from "vue";
 import { storeToRefs } from "pinia";
 import { useLoadout, type BoutRecord } from "~/stores/loadout";
 import { BRANDS, MODELS } from "~/data/arena";
@@ -26,7 +26,7 @@ function brandColor(modelId: string) {
   return m ? BRANDS[m.brand].color : "#6fe1f3";
 }
 function ago(ts: number) {
-  const s = Math.round((Date.now() - ts) / 1000);
+  const s = Math.max(0, Math.round((Date.now() - ts) / 1000));
   if (s < 60) return `${s}s ago`;
   if (s < 3600) return `${Math.round(s / 60)}m ago`;
   if (s < 86400) return `${Math.round(s / 3600)}h ago`;
@@ -43,6 +43,19 @@ function clearAll() {
     expandedId.value = null;
   }
 }
+function onKey(e: KeyboardEvent) {
+  if (e.key === "Escape") {
+    e.preventDefault();
+    e.stopPropagation();
+    emit("close");
+  }
+}
+onMounted(() => {
+  document.addEventListener("keydown", onKey);
+});
+onBeforeUnmount(() => {
+  document.removeEventListener("keydown", onKey);
+});
 </script>
 
 <template>
@@ -102,7 +115,7 @@ function clearAll() {
 
               <div v-if="b.reason" class="detail-reason">{{ b.reason }}</div>
 
-              <div v-if="Object.keys(b.scores).length" class="detail-scores">
+              <div v-if="b.scores && Object.keys(b.scores).length" class="detail-scores">
                 <div
                   v-for="(s, id) in b.scores"
                   :key="id"
@@ -128,7 +141,10 @@ function clearAll() {
                   }"
                 >
                   <div class="t-tag">
-                    {{ modelById(t.side === 'left' ? b.leftModelId : b.rightModelId)?.displayName }}
+                    {{
+                      modelById(t.side === 'left' ? b.leftModelId : b.rightModelId)?.displayName
+                        ?? (t.side === 'left' ? b.leftModelId : b.rightModelId)
+                    }}
                   </div>
                   <div class="t-text">{{ t.text }}</div>
                 </div>
