@@ -29,7 +29,9 @@ const leftPulse = ref(false);
 const rightPulse = ref(false);
 const streamError = ref<string | null>(null);
 const tokenTotals = ref<{ left: number; right: number }>({ left: 0, right: 0 });
-let abortMock = false;
+let runSeq = 0;
+let unmounted = false;
+let copyTimer = 0;
 let abortCtrl: AbortController | null = null;
 
 function addUsage(side: Side, usage?: TurnUsage) {
@@ -111,8 +113,35 @@ const emit = defineEmits<{ abort: [] }>();
 
 // — choreography —
 const timers: number[] = [];
+// Per-side flash timeout — reused (cleared + reset) on every chunk so a long
+// stream doesn't accumulate thousands of stale ids in `timers`.
+const flashTimers: Record<Side, number> = { left: 0, right: 0 };
 function schedule(ms: number, fn: () => void) {
-  timers.push(window.setTimeout(fn, ms));
+  const id = window.setTimeout(() => {
+    const idx = timers.indexOf(id);
+    if (idx !== -1) timers.splice(idx, 1);
+    fn();
+  }, ms);
+  timers.push(id);
+}
+function clearTimers() {
+  for (const t of timers) window.clearTimeout(t);
+  timers.length = 0;
+  window.clearTimeout(flashTimers.left);
+  window.clearTimeout(flashTimers.right);
+  window.clearTimeout(roundFlashTimer);
+  flashTimers.left = 0;
+  flashTimers.right = 0;
+  roundFlashTimer = 0;
+  leftPulse.value = false;
+  rightPulse.value = false;
+  shake.value = false;
+}
+function cancelActiveRun() {
+  runSeq++;
+  abortCtrl?.abort();
+  abortCtrl = null;
+  clearTimers();
 }
 function shakeBeat() {
   shake.value = true;
@@ -186,14 +215,15 @@ const MOCK_LINES: string[] = [
 
 function sleep(ms: number) {
   return new Promise<void>((res) => {
-    const t = window.setTimeout(res, ms);
+    const t = window.setTimeout(() => {
+      const idx = timers.indexOf(t);
+      if (idx !== -1) timers.splice(idx, 1);
+      res();
+    }, ms);
     timers.push(t);
   });
 }
 
-// Per-side flash timeout — reused (cleared + reset) on every chunk so a long
-// stream doesn't accumulate thousands of stale ids in `timers`.
-const flashTimers: Record<Side, number> = { left: 0, right: 0 };
 function flash(side: Side) {
   const target = side === "left" ? leftPulse : rightPulse;
   target.value = true;
@@ -201,30 +231,29 @@ function flash(side: Side) {
   flashTimers[side] = window.setTimeout(() => { target.value = false; }, 90);
 }
 
-async function streamMockBout() {
-  abortMock = false;
+async function streamMockBout(myRun: number) {
   const totalTurns = Math.max(2, rounds.value * 2);
   for (let i = 0; i < totalTurns; i++) {
-    if (abortMock) return;
+    if (unmounted || myRun !== runSeq) return;
     const side: Side = i % 2 === 0 ? "left" : "right";
     const text = MOCK_LINES[i % MOCK_LINES.length];
     draft.value = { side, text: "" };
     for (const ch of text) {
-      if (abortMock) return;
+      if (unmounted || myRun !== runSeq) return;
       await sleep(38);
-      if (!draft.value) return;
+      if (unmounted || myRun !== runSeq || !draft.value) return;
       draft.value.text += ch;
       flash(side);
     }
-    if (!draft.value) return;
+    if (unmounted || myRun !== runSeq || !draft.value) return;
     messages.value.push(draft.value);
     draft.value = null;
     await sleep(550);
   }
   // bout complete — short pause then verdict
-  if (abortMock) return;
+  if (unmounted || myRun !== runSeq) return;
   await sleep(900);
-  if (!abortMock) toVerdict();
+  if (!unmounted && myRun === runSeq) void toVerdict(myRun);
 }
 
 function rollScores(): { winner: Side; scores: Record<string, ScorePair> } {
@@ -239,7 +268,8 @@ function rollScores(): { winner: Side; scores: Record<string, ScorePair> } {
   return { winner: w, scores };
 }
 
-async function toVerdict() {
+async function toVerdict(myRun: number) {
+  if (unmounted || myRun !== runSeq) return;
   // Try a real AI-judged verdict if we have an API key + actual transcript.
   // Otherwise fall back to mock random scoring.
   const apiKey = settings.apiKey?.trim();
@@ -261,7 +291,7 @@ async function toVerdict() {
         transcript: messages.value.map((m) => ({ side: m.side, content: m.text })),
         signal: ctrl.signal,
       });
-      if (ctrl.signal.aborted) return;
+      if (unmounted || myRun !== runSeq || ctrl.signal.aborted) return;
       winner.value = result.winner;
       verdictScores.value = result.scores;
       verdictReason.value = result.reason;
@@ -274,13 +304,17 @@ async function toVerdict() {
     } catch (e) {
       // Judge failed — log and fall through to mock so the bout still resolves
       const err = e as { name?: string; message?: string };
-      if (err.name === "AbortError") { deliberating.value = false; return; }
+      if (unmounted || myRun !== runSeq || ctrl.signal.aborted || err.name === "AbortError") {
+        deliberating.value = false;
+        return;
+      }
       console.error("[judge]", err.message ?? e);
       streamError.value = `Judge failed (${err.message ?? "unknown"}). Falling back to mock scoring.`;
       deliberating.value = false;
     }
   }
 
+  if (unmounted || myRun !== runSeq) return;
   // Mock fallback (no API key, no transcript, or judge errored)
   const { winner: w, scores } = rollScores();
   winner.value = w;
@@ -313,17 +347,16 @@ function recordCurrentBout(wasJudged: boolean) {
 
 // — Regenerate the last turn: pop the last message, re-stream that side, re-judge —
 async function redoLastTurn() {
-  if (!messages.value.length) return;
+  if (!messages.value.length || phase.value !== "verdict") return;
   const apiKey = settings.apiKey?.trim();
   if (!apiKey) {
     streamError.value = "Regenerate needs an API key.";
     return;
   }
-  // Reset verdict state and pop the last message
-  abortCtrl?.abort();
-  abortMock = true;
-  await new Promise((r) => setTimeout(r, 0));
-  abortMock = false;
+  // Reset verdict state and pop the last message synchronously so a double-click
+  // cannot pop a second turn before phase leaves "verdict".
+  cancelActiveRun();
+  const myRun = runSeq;
   messages.value.pop();
   draft.value = null;
   winner.value = null;
@@ -332,23 +365,26 @@ async function redoLastTurn() {
   verdictDismissed.value = false;
   deliberating.value = false;
   streamError.value = null;
+  roundFlash.value = null;
   // Re-sync the round-advance announcer to the popped transcript so the
   // re-streamed turn re-fires the round flash if it crosses a boundary.
   announcedRound.value = Math.max(1, Math.ceil(messages.value.length / 2) || 1);
   phase.value = "fighting";
   await nextTick();
+  if (unmounted || myRun !== runSeq) return;
 
   // Stream just one additional turn from the current transcript
-  abortCtrl = new AbortController();
+  const ctrl = new AbortController();
+  abortCtrl = ctrl;
   try {
-    await runStream(apiKey, abortCtrl.signal, {
+    await runStream(apiKey, ctrl.signal, {
       initialTranscript: messages.value.map((m) => ({ side: m.side, content: m.text })),
       maxAdditionalTurns: 1,
     });
   } finally {
-    if (!abortCtrl?.signal.aborted && !streamError.value) {
+    if (!unmounted && myRun === runSeq && !ctrl.signal.aborted && !streamError.value) {
       await sleep(500);
-      if (!abortCtrl?.signal.aborted) toVerdict();
+      if (!unmounted && myRun === runSeq && !ctrl.signal.aborted) void toVerdict(myRun);
     }
   }
 }
@@ -385,7 +421,8 @@ async function copyTranscript() {
     await navigator.clipboard.writeText(lines.join("\n"));
     copied.value = true;
     foley.snap();
-    window.setTimeout(() => { copied.value = false; }, 1600);
+    window.clearTimeout(copyTimer);
+    copyTimer = window.setTimeout(() => { copied.value = false; }, 1600);
   } catch {
     streamError.value = "Couldn't copy — clipboard access denied.";
   }
@@ -393,17 +430,17 @@ async function copyTranscript() {
 
 function rematch() {
   // reset bout state and restart sequence
-  abortMock = true;
-  abortCtrl?.abort();
+  cancelActiveRun();
   messages.value = [];
   draft.value = null;
   winner.value = null;
   verdictScores.value = {};
   verdictReason.value = "";
   verdictDismissed.value = false;
+  deliberating.value = false;
+  streamError.value = null;
   announcedRound.value = 1;
   roundFlash.value = null;
-  window.clearTimeout(roundFlashTimer);
   tokenTotals.value = { left: 0, right: 0 };
   phase.value = "enter";
   // run intro again
@@ -481,6 +518,7 @@ function runStream(
       addUsage(side, usage);
     },
     onError: (msg) => {
+      draft.value = null;
       streamError.value = msg;
       console.error("[bout]", msg);
     },
@@ -489,41 +527,39 @@ function runStream(
 
 /** Dispatch: real streaming if there's an API key, otherwise the mock script. */
 async function startBout() {
-  abortMock = true; // cancel any prior mock loop
-  abortCtrl?.abort();
-  await new Promise((r) => setTimeout(r, 0)); // let prior loop see abort
-  abortMock = false;
+  cancelActiveRun();
+  const myRun = runSeq;
   streamError.value = null;
+  deliberating.value = false;
 
   const apiKey = settings.apiKey?.trim();
   if (!apiKey) {
-    void streamMockBout();
+    void streamMockBout(myRun);
     return;
   }
 
-  abortCtrl = new AbortController();
+  const ctrl = new AbortController();
+  abortCtrl = ctrl;
 
   try {
-    await runStream(apiKey, abortCtrl.signal);
+    await runStream(apiKey, ctrl.signal);
   } finally {
-    if (!abortCtrl?.signal.aborted && !streamError.value) {
+    if (!unmounted && myRun === runSeq && !ctrl.signal.aborted && !streamError.value) {
       await sleep(900);
-      if (!abortCtrl?.signal.aborted) toVerdict();
+      if (!unmounted && myRun === runSeq && !ctrl.signal.aborted) void toVerdict(myRun);
     }
   }
 }
 
 function onKey(e: KeyboardEvent) {
+  if (e.defaultPrevented) return;
   if (e.key === "Escape") emit("abort");
 }
 
 onBeforeUnmount(() => {
-  abortMock = true;
-  abortCtrl?.abort();
-  timers.forEach((t) => clearTimeout(t));
-  window.clearTimeout(flashTimers.left);
-  window.clearTimeout(flashTimers.right);
-  window.clearTimeout(roundFlashTimer);
+  unmounted = true;
+  cancelActiveRun();
+  window.clearTimeout(copyTimer);
   window.removeEventListener("keydown", onKey);
 });
 </script>
@@ -626,7 +662,7 @@ onBeforeUnmount(() => {
 
         <div class="verdict-stats">
           <div
-            v-for="c in activeCriteria"
+            v-for="c in effectiveCriteria"
             :key="c.id"
             class="stat-row"
           >
@@ -856,7 +892,8 @@ onBeforeUnmount(() => {
 .fight.phase-announce .combatant,
 .fight.phase-counting .combatant,
 .fight.phase-bell .combatant,
-.fight.phase-fighting .combatant {
+.fight.phase-fighting .combatant,
+.fight.phase-verdict .combatant {
   opacity: 1;
   transform: translateX(0);
 }
@@ -1292,16 +1329,18 @@ onBeforeUnmount(() => {
 .bout-enter-from { opacity: 0; transform: translateY(40px); }
 
 /* — verdict — */
-.combatant.winner {
+.fight.phase-verdict .combatant.winner {
+  opacity: 1;
   transform: translateX(0) translateY(-12px) scale(1.05);
   filter: drop-shadow(0 0 24px rgba(255, 240, 200, 0.25));
   z-index: 6;
 }
-.combatant.loser {
+.fight.phase-verdict .combatant.loser {
+  transform: translateX(0);
   filter: saturate(0.4) brightness(0.7);
   opacity: 0.55;
 }
-.combatant.winner .combatant-name { color: #ffe8a8; text-shadow: 0 0 18px rgba(255, 232, 168, 0.4); }
+.fight.phase-verdict .combatant.winner .combatant-name { color: #ffe8a8; text-shadow: 0 0 18px rgba(255, 232, 168, 0.4); }
 
 .verdict {
   position: absolute;
