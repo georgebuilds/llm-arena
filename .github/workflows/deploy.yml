@@ -41,7 +41,7 @@ jobs:
       - name: Generate static site
         env:
           NUXT_APP_BASE_URL: /llm-arena/
-          NUXT_PUBLIC_SITE_URL: https://georgebuilds.github.io/llm-arena
+          NUXT_PUBLIC_SITE_URL: https://georgebuilds.github.io
         run: pnpm generate
 
       # Disable Jekyll so files in `_nuxt/` are served as-is.

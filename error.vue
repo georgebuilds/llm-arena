@@ -2,9 +2,7 @@
 defineProps<{ error: { statusCode: number; message: string } }>();
 
 function home() {
-  if (typeof window !== "undefined") {
-    window.location.href = "/";
-  }
+  clearError({ redirect: "/" });
 }
 </script>
 

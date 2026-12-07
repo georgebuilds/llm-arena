@@ -1,8 +1,18 @@
-const siteUrl = (process.env.NUXT_PUBLIC_SITE_URL || "https://llm-arena.app").replace(/\/+$/, "");
 // When deploying as a GitHub Pages project page the app is served from
 // `/<repo>/`. We let CI set this via NUXT_APP_BASE_URL; locally and on a
 // custom domain it stays "/".
 const baseURL = process.env.NUXT_APP_BASE_URL || "/";
+const basePath = baseURL.replace(/\/+$/, "");
+const rawSiteUrl = (process.env.NUXT_PUBLIC_SITE_URL || "https://llm-arena.app").replace(/\/+$/, "");
+let siteOrigin = rawSiteUrl;
+try {
+  siteOrigin = new URL(rawSiteUrl).origin;
+} catch {
+  // fall back to rawSiteUrl if unparseable
+}
+const siteUrl = basePath && !rawSiteUrl.endsWith(basePath)
+  ? `${rawSiteUrl}${basePath}`
+  : rawSiteUrl;
 const title = "LLM Arena — pit two language models against each other";
 const description =
   "Pick a fighter, a mask, and a mode. Two language models go at it across multiple rounds — debate, interview, negotiate, co-write, or co-author a story. An AI judge calls a winner. Bring your own OpenRouter key.";
@@ -43,7 +53,7 @@ export default defineNuxtConfig({
   nitro: {
     prerender: {
       crawlLinks: true,
-      routes: ["/"],
+      routes: ["/", "/robots.txt"],
     },
   },
 
@@ -56,7 +66,7 @@ export default defineNuxtConfig({
   },
 
   site: {
-    url: siteUrl,
+    url: siteOrigin,
     name: "LLM Arena",
   },
 

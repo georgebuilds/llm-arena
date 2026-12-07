@@ -1,6 +1,6 @@
 // Loadout + match configuration shared across arena stages.
 
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { defineStore } from "pinia";
 import { BRANDS, MASKS, MODELS } from "~/data/arena";
 
@@ -25,6 +25,36 @@ export interface BoutRecord {
 
 const HISTORY_KEY = "arena:bouts";
 const MAX_HISTORY = 30;
+
+function isValidBoutRecord(v: unknown): v is BoutRecord {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const r = v as Record<string, unknown>;
+  if (
+    typeof r.id !== "string" ||
+    typeof r.timestamp !== "number" || !Number.isFinite(r.timestamp) ||
+    typeof r.leftModelId !== "string" ||
+    typeof r.leftMaskId !== "string" ||
+    typeof r.rightModelId !== "string" ||
+    typeof r.rightMaskId !== "string" ||
+    typeof r.mode !== "string" ||
+    typeof r.topic !== "string" ||
+    typeof r.rounds !== "number" || !Number.isFinite(r.rounds) ||
+    (r.winner !== "left" && r.winner !== "right") ||
+    typeof r.reason !== "string" ||
+    typeof r.judged !== "boolean" ||
+    !Array.isArray(r.transcript) ||
+    !r.scores || typeof r.scores !== "object" || Array.isArray(r.scores)
+  ) {
+    return false;
+  }
+  return r.transcript.every(
+    (t) =>
+      t &&
+      typeof t === "object" &&
+      ((t as Record<string, unknown>).side === "left" || (t as Record<string, unknown>).side === "right") &&
+      typeof (t as Record<string, unknown>).text === "string",
+  );
+}
 
 export const useLoadout = defineStore("loadout", () => {
   // — Loadout (Act I) —
@@ -70,7 +100,9 @@ export const useLoadout = defineStore("loadout", () => {
       const raw = window.sessionStorage.getItem(HISTORY_KEY);
       if (!raw) return;
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) bouts.value = parsed.slice(0, MAX_HISTORY);
+      if (Array.isArray(parsed)) {
+        bouts.value = parsed.filter(isValidBoutRecord).slice(0, MAX_HISTORY);
+      }
     } catch {
       // ignore corrupted storage
     }
@@ -81,11 +113,14 @@ export const useLoadout = defineStore("loadout", () => {
     try {
       window.sessionStorage.setItem(HISTORY_KEY, JSON.stringify(bouts.value));
     } catch {
-      // quota exceeded — drop oldest until it fits
-      while (bouts.value.length > 1) {
-        bouts.value.pop();
+      // quota exceeded — retry on a trimmed copy so blocked/unavailable storage
+      // never destroys in-memory bout history.
+      const copy = bouts.value.slice();
+      while (copy.length > 1) {
+        copy.pop();
         try {
-          window.sessionStorage.setItem(HISTORY_KEY, JSON.stringify(bouts.value));
+          window.sessionStorage.setItem(HISTORY_KEY, JSON.stringify(copy));
+          bouts.value = copy;
           return;
         } catch { /* keep dropping */ }
       }

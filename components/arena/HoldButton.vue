@@ -29,18 +29,75 @@ const holding = ref(false);
 let raf = 0;
 let startTime = 0;
 let lastTickAt = 0;
+let activePointerId: number | null = null;
+let captureEl: Element | null = null;
+let activeKey: string | null = null;
 
-function start() {
-  if (props.committed) return;
+function releaseCapture() {
+  if (activePointerId !== null && captureEl?.hasPointerCapture?.(activePointerId)) {
+    captureEl.releasePointerCapture(activePointerId);
+  }
+  activePointerId = null;
+  captureEl = null;
+}
+
+function beginHold() {
+  if (props.committed || holding.value) return;
+  cancelAnimationFrame(raf);
   holding.value = true;
   startTime = performance.now();
   lastTickAt = startTime;
   loop();
 }
 
+function onPointerDown(e: PointerEvent) {
+  if (props.committed || holding.value) return;
+  if (e.pointerType === "mouse" && e.button !== 0) return;
+  activePointerId = e.pointerId;
+  const el = e.currentTarget as Element | null;
+  el?.setPointerCapture?.(e.pointerId);
+  captureEl = el;
+  beginHold();
+}
+
+function onPointerUp(e: PointerEvent) {
+  if (activePointerId === null || e.pointerId !== activePointerId) return;
+  releaseCapture();
+  cancel();
+}
+
+function onPointerLeave(e: PointerEvent) {
+  if (activePointerId === null || e.pointerId !== activePointerId) return;
+  // When pointer capture is held, leave events do not mean the user released.
+  if (captureEl?.hasPointerCapture?.(e.pointerId)) return;
+  releaseCapture();
+  cancel();
+}
+
+function onKeyDown(e: KeyboardEvent) {
+  if (e.key !== " " && e.key !== "Enter") return;
+  e.preventDefault();
+  if (e.repeat || props.committed || holding.value) return;
+  activeKey = e.key;
+  beginHold();
+}
+
+function onKeyUp(e: KeyboardEvent) {
+  if (activeKey === null || e.key !== activeKey) return;
+  activeKey = null;
+  cancel();
+}
+
+function onBlur() {
+  if (activeKey !== null) activeKey = null;
+  releaseCapture();
+  cancel();
+}
+
 function loop() {
   const now = performance.now();
-  const t = Math.min(1, (now - startTime) / props.duration);
+  const dur = Math.max(1, props.duration);
+  const t = Math.min(1, (now - startTime) / dur);
   progress.value = t;
   // tick every ~120ms for tactile feedback
   if (now - lastTickAt > 110) {
@@ -49,6 +106,8 @@ function loop() {
   }
   if (t >= 1) {
     holding.value = false;
+    activeKey = null;
+    releaseCapture();
     foley.ignite();
     emit("commit");
     progress.value = 1;
@@ -66,7 +125,10 @@ function cancel() {
   }
 }
 
-onBeforeUnmount(() => cancelAnimationFrame(raf));
+onBeforeUnmount(() => {
+  cancelAnimationFrame(raf);
+  releaseCapture();
+});
 
 const fillStyle = computed(() => ({
   width: `${progress.value * 100}%`,
@@ -81,12 +143,16 @@ const labelText = computed(() => {
 
 <template>
   <button
+    type="button"
     class="hold-btn"
     :class="{ holding, committed }"
-    @pointerdown="start"
-    @pointerup="cancel"
-    @pointerleave="cancel"
-    @pointercancel="cancel"
+    @pointerdown="onPointerDown"
+    @pointerup="onPointerUp"
+    @pointerleave="onPointerLeave"
+    @pointercancel="onPointerUp"
+    @keydown="onKeyDown"
+    @keyup="onKeyUp"
+    @blur="onBlur"
     :aria-pressed="committed"
   >
     <div class="hold-fill" :style="fillStyle" aria-hidden="true" />

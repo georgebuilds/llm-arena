@@ -58,15 +58,22 @@ export async function streamBout(args: StreamBoutArgs): Promise<void> {
     const me = side === "left" ? args.left : args.right;
 
     // Build history from this side's POV: my own turns are 'assistant',
-    // the other's are 'user'. The seed (topic) is always a 'user' message
-    // visible to both at the start.
-    const messages: OAIMessage[] = [{ role: "system", content: me.systemPrompt }];
-    messages.push({ role: "user", content: seed });
+    // the other's are 'user'. Merge consecutive same-role messages (e.g. the
+    // topic seed + left's opening turn for right's POV) so providers that
+    // enforce strict user/assistant alternation never receive back-to-back
+    // user messages.
+    const messages: OAIMessage[] = [
+      { role: "system", content: me.systemPrompt },
+      { role: "user", content: seed },
+    ];
     for (const t of transcript) {
-      messages.push({
-        role: t.side === side ? "assistant" : "user",
-        content: t.content,
-      });
+      const role: "user" | "assistant" = t.side === side ? "assistant" : "user";
+      const prev = messages[messages.length - 1];
+      if (prev && prev.role === role) {
+        prev.content = `${prev.content}\n\n${t.content}`;
+      } else {
+        messages.push({ role, content: t.content });
+      }
     }
 
     args.onTurnStart?.(side);
@@ -104,36 +111,75 @@ export async function streamBout(args: StreamBoutArgs): Promise<void> {
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (args.signal.aborted) return;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
-        for (const raw of lines) {
-          const line = raw.trim();
-          if (!line.startsWith("data:")) continue;
-          const data = line.slice(5).trim();
-          if (!data || data === "[DONE]") continue;
-          try {
-            const json = JSON.parse(data);
-            const chunk: string | undefined = json.choices?.[0]?.delta?.content;
-            if (chunk) {
-              fullText += chunk;
-              args.onChunk?.(side, chunk);
+      let streamErr: string | null = null;
+
+      const handleLine = (raw: string): boolean => {
+        const line = raw.trim();
+        if (!line.startsWith("data:")) return false;
+        const data = line.slice(5).trim();
+        if (!data || data === "[DONE]") return false;
+        try {
+          const json = JSON.parse(data);
+          if (json?.error) {
+            const msg = typeof json.error === "string"
+              ? json.error
+              : json.error.message ?? JSON.stringify(json.error);
+            streamErr = `OpenRouter error: ${String(msg).slice(0, 240)}`;
+            return true;
+          }
+          const chunk: string | undefined = json?.choices?.[0]?.delta?.content;
+          if (chunk) {
+            fullText += chunk;
+            args.onChunk?.(side, chunk);
+          }
+          if (json?.usage) {
+            usage = {
+              promptTokens: json.usage.prompt_tokens ?? 0,
+              completionTokens: json.usage.completion_tokens ?? 0,
+              totalTokens: json.usage.total_tokens ?? 0,
+            };
+          }
+        } catch {
+          // ignore parse errors on partial frames
+        }
+        return false;
+      };
+
+      try {
+        while (true) {
+          if (args.signal.aborted) return;
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (args.signal.aborted) return;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
+          for (const raw of lines) {
+            if (handleLine(raw) || args.signal.aborted) break;
+          }
+          if (streamErr || args.signal.aborted) break;
+        }
+        if (!streamErr && !args.signal.aborted) {
+          buffer += decoder.decode();
+          if (buffer.trim()) {
+            for (const raw of buffer.split("\n")) {
+              if (handleLine(raw) || args.signal.aborted) break;
             }
-            if (json.usage) {
-              usage = {
-                promptTokens: json.usage.prompt_tokens ?? 0,
-                completionTokens: json.usage.completion_tokens ?? 0,
-                totalTokens: json.usage.total_tokens ?? 0,
-              };
-            }
-          } catch {
-            // ignore parse errors on partial frames
           }
         }
+      } finally {
+        await reader.cancel().catch(() => {});
+        try {
+          reader.releaseLock();
+        } catch {
+          // already released
+        }
+      }
+
+      if (args.signal.aborted) return;
+      if (streamErr) {
+        args.onError?.(streamErr);
+        return;
       }
     } catch (e: unknown) {
       const err = e as { name?: string; message?: string };
@@ -325,21 +371,43 @@ export async function judgeBout(args: JudgeArgs): Promise<JudgeResult> {
   }
 
   // basic validation
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("judge returned a non-object JSON payload");
+  }
   if (parsed.winner !== "left" && parsed.winner !== "right") {
     throw new Error(`judge returned invalid winner: ${parsed.winner}`);
   }
-  if (!parsed.scores || typeof parsed.scores !== "object") {
+  if (!parsed.scores || typeof parsed.scores !== "object" || Array.isArray(parsed.scores)) {
     throw new Error("judge returned no scores object");
   }
+
+  const criterionLookup = new Map<string, string>();
+  for (const c of args.criteria) {
+    criterionLookup.set(c.id.trim().toLowerCase(), c.id);
+    criterionLookup.set(c.label.trim().toLowerCase(), c.id);
+  }
+
   const cleanedScores: Record<string, { left: number; right: number }> = {};
   for (const id of Object.keys(parsed.scores)) {
+    const canonicalId = criterionLookup.size
+      ? criterionLookup.get(id.trim().toLowerCase())
+      : id;
+    if (!canonicalId) continue;
     const s = parsed.scores[id];
-    if (typeof s?.left === "number" && typeof s?.right === "number") {
-      cleanedScores[id] = {
+    if (
+      typeof s?.left === "number" &&
+      Number.isFinite(s.left) &&
+      typeof s?.right === "number" &&
+      Number.isFinite(s.right)
+    ) {
+      cleanedScores[canonicalId] = {
         left: Math.max(0, Math.min(100, Math.round(s.left))),
         right: Math.max(0, Math.min(100, Math.round(s.right))),
       };
     }
+  }
+  if (args.criteria.length > 0 && Object.keys(cleanedScores).length === 0) {
+    throw new Error("judge returned no valid scores for requested criteria");
   }
   return {
     winner: parsed.winner,

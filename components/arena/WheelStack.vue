@@ -54,11 +54,34 @@ const maskWheel = useArenaWheel({
 // Sync wheel rotation when modelIdx/maskIdx change externally — e.g., when
 // loadout.init() runs in onMounted (post-hydration) and randomizes defaults
 // after the wheels have already mounted with initialIdx=0.
+let syncingModel = false;
+let syncingMask = false;
+
 watch(modelIdx, (n) => {
-  if (n !== modelWheel.selectedIdx.value) modelWheel.snapToIdx(n);
+  if (n === modelWheel.selectedIdx.value) return;
+  syncingModel = true;
+  modelWheel.syncToIdx(n);
 });
 watch(maskIdx, (n) => {
-  if (n !== maskWheel.selectedIdx.value) maskWheel.snapToIdx(n);
+  if (n === maskWheel.selectedIdx.value) return;
+  syncingMask = true;
+  maskWheel.syncToIdx(n);
+});
+// Keep v-model synced with the live highlighted slot during user interaction
+// so clicking READY mid-animation preserves the displayed selection.
+watch(modelWheel.selectedIdx, (n) => {
+  if (syncingModel) {
+    if (n === modelIdx.value) syncingModel = false;
+    return;
+  }
+  if (n !== modelIdx.value) modelIdx.value = n;
+});
+watch(maskWheel.selectedIdx, (n) => {
+  if (syncingMask) {
+    if (n === maskIdx.value) syncingMask = false;
+    return;
+  }
+  if (n !== maskIdx.value) maskIdx.value = n;
 });
 
 const svgRef = ref<SVGSVGElement | null>(null);
@@ -83,6 +106,8 @@ function onPointerDown(which: "inner" | "outer", e: PointerEvent) {
   // ring) while a drag is in flight, so the first gesture's bookkeeping
   // (velocity / lastAngle / dragging flag) can't be orphaned mid-gesture.
   if (active) return;
+  if (which === "inner") syncingModel = false;
+  else syncingMask = false;
   const w = which === "inner" ? modelWheel : maskWheel;
   active = w;
   activePointerId = e.pointerId;
@@ -119,6 +144,15 @@ function nodePos(i: number, n: number, r: number, rotation: number) {
     y: cy + r * Math.sin(a),
     angle: a,
   };
+}
+
+function stepModel(direction: 1 | -1) {
+  syncingModel = false;
+  modelWheel.step(direction);
+}
+function stepMask(direction: 1 | -1) {
+  syncingMask = false;
+  maskWheel.step(direction);
 }
 
 const selectedModel = computed(() => props.models[modelWheel.selectedIdx.value]);
@@ -195,7 +229,7 @@ const selectedMask = computed(() => props.masks[maskWheel.selectedIdx.value]);
         style="pointer-events: none; overflow: visible;"
       >
         <div class="helmet-node" :class="{ active: i === modelWheel.selectedIdx.value }">
-          <Helmet :brand="model.brand" :tier="model.tier" light :flipped="side === 'right'" />
+          <Helmet :brand="model.brand" :tier="model.tier" :flipped="side === 'right'" />
         </div>
       </foreignObject>
     </svg>
@@ -206,16 +240,16 @@ const selectedMask = computed(() => props.masks[maskWheel.selectedIdx.value]);
         <div class="ctl-title">Model</div>
         <div class="ctl-name">{{ selectedModel?.displayName ?? "—" }}</div>
         <div class="ctl-row">
-          <button class="ctl" @click="modelWheel.step(-1)" aria-label="Previous model">▲</button>
-          <button class="ctl" @click="modelWheel.step(1)" aria-label="Next model">▼</button>
+          <button class="ctl" @click="stepModel(-1)" aria-label="Previous model">▲</button>
+          <button class="ctl" @click="stepModel(1)" aria-label="Next model">▼</button>
         </div>
       </div>
       <div class="ctl-block">
         <div class="ctl-title">Mask</div>
         <div class="ctl-name">{{ selectedMask?.name ?? "—" }}</div>
         <div class="ctl-row">
-          <button class="ctl" @click="maskWheel.step(-1)" aria-label="Previous mask">▲</button>
-          <button class="ctl" @click="maskWheel.step(1)" aria-label="Next mask">▼</button>
+          <button class="ctl" @click="stepMask(-1)" aria-label="Previous mask">▲</button>
+          <button class="ctl" @click="stepMask(1)" aria-label="Next mask">▼</button>
         </div>
       </div>
     </div>

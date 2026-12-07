@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted } from "vue";
+import { onBeforeUnmount, onMounted } from "vue";
 import { storeToRefs } from "pinia";
 import { MODES } from "~/data/modes";
 import { JUDGING_CRITERIA, MODELS } from "~/data/arena";
@@ -18,10 +18,14 @@ const {
 const foley = useFoley();
 const emit = defineEmits<{ back: []; ignite: [] }>();
 
+let bootTimer = 0;
 onMounted(() => {
   // pneumatic hiss + interface boot beep on terminal arrival
   foley.hiss(0.5);
-  setTimeout(() => foley.boot(), 220);
+  bootTimer = window.setTimeout(() => foley.boot(), 220);
+});
+onBeforeUnmount(() => {
+  window.clearTimeout(bootTimer);
 });
 
 // Brief, evocative seed prompts. Picked to span register: philosophical,
