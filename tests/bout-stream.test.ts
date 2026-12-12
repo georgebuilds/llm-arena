@@ -249,6 +249,17 @@ describe("useBoutStream", () => {
       mockJudgeReply(JSON.stringify({ winner: "left", reason: "ok", scores: {} }));
       await assert.rejects(() => judgeBout(baseArgs), /scores/i);
 
+      mockJudgeReply(JSON.stringify({
+        winner: "left",
+        reason: "Better structured argument.",
+        scores: { clarity: { left: 0, right: 68 }, persuasion: { left: 55 } },
+      }));
+      assert.deepEqual(await judgeBout(baseArgs), {
+        winner: "left",
+        reason: "Better structured argument.",
+        scores: { clarity: { left: 0, right: 68 } },
+      });
+
       // Case-variant / label keys should reconcile to canonical criterion ids, dropping extras
       mockJudgeReply(
         JSON.stringify({

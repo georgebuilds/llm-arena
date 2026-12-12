@@ -77,6 +77,9 @@ const FALLBACK_CRITERIA: { id: string; label: string }[] = [
 const effectiveCriteria = computed(() =>
   activeCriteria.value.length ? activeCriteria.value : FALLBACK_CRITERIA
 );
+const unscoredCriteria = computed(() =>
+  effectiveCriteria.value.filter(({ id }) => !verdictScores.value[id]).map(({ id }) => id)
+);
 
 // — Live round/turn state for the bout header —
 const turnNumber = computed(() => messages.value.length + (draft.value ? 1 : 0));
@@ -341,6 +344,7 @@ function recordCurrentBout(wasJudged: boolean) {
     winner: winner.value,
     reason: verdictReason.value,
     scores: verdictScores.value,
+    unscoredCriteria: unscoredCriteria.value.length ? unscoredCriteria.value : undefined,
     judged: wasJudged,
   });
 }
@@ -415,6 +419,9 @@ async function copyTranscript() {
     for (const id in verdictScores.value) {
       const s = verdictScores.value[id];
       lines.push(`${id.padEnd(14)} ${String(s.left).padStart(3)} / ${String(s.right).padStart(3)}`);
+    }
+    for (const id of unscoredCriteria.value) {
+      lines.push(`${id.padEnd(14)} Unscored`);
     }
   }
   try {
@@ -667,30 +674,32 @@ onBeforeUnmount(() => {
             class="stat-row"
           >
             <div class="stat-label">{{ c.label }}</div>
-            <div class="stat-bars">
+            <div v-if="verdictScores[c.id]" class="stat-bars">
               <div class="stat-side stat-side--left">
                 <div
                   class="stat-bar"
                   :style="{
-                    width: (verdictScores[c.id]?.left ?? 0) + '%',
+                    width: verdictScores[c.id].left + '%',
                     background: leftBrandColor,
                   }"
                 />
-                <span class="stat-num">{{ verdictScores[c.id]?.left ?? 0 }}</span>
+                <span class="stat-num">{{ verdictScores[c.id].left }}</span>
               </div>
               <div class="stat-side stat-side--right">
-                <span class="stat-num">{{ verdictScores[c.id]?.right ?? 0 }}</span>
+                <span class="stat-num">{{ verdictScores[c.id].right }}</span>
                 <div
                   class="stat-bar"
                   :style="{
-                    width: (verdictScores[c.id]?.right ?? 0) + '%',
+                    width: verdictScores[c.id].right + '%',
                     background: rightBrandColor,
                   }"
                 />
               </div>
             </div>
+            <span v-else class="stat-unscored">Unscored</span>
           </div>
           <div class="stat-totals">
+            <span v-if="unscoredCriteria.length" class="stat-total-label">Scored criteria total</span>
             <span :style="{ color: leftBrandColor }">
               {{ verdictTotals.left }}
             </span>
@@ -1451,6 +1460,12 @@ onBeforeUnmount(() => {
   width: 24px;
   text-align: center;
 }
+.stat-unscored, .stat-total-label {
+  color: #8b929d;
+  font-size: 11px;
+}
+.stat-unscored { flex: 1; }
+.stat-total-label { align-self: center; }
 
 .stat-totals {
   margin-top: 6px;
