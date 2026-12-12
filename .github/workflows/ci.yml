@@ -1,0 +1,27 @@
+name: Verify pull requests
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm typecheck
+      - name: Generate the Pages site
+        env:
+          NUXT_APP_BASE_URL: /llm-arena/
+          NUXT_PUBLIC_SITE_URL: https://georgebuilds.github.io
+        run: pnpm generate
