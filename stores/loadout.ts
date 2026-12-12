@@ -47,6 +47,14 @@ function isValidBoutRecord(v: unknown): v is BoutRecord {
   ) {
     return false;
   }
+  if (!Object.values(r.scores).every((score) =>
+    score &&
+    typeof score === "object" &&
+    Number.isFinite(score.left) &&
+    Number.isFinite(score.right)
+  )) {
+    return false;
+  }
   return r.transcript.every(
     (t) =>
       t &&

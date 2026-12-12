@@ -123,18 +123,17 @@ function onPointerMove(e: PointerEvent) {
   active.moveDrag(e.clientX, e.clientY);
 }
 
-function onPointerUp(e: PointerEvent) {
+function finishPointerDrag(e: PointerEvent) {
   if (!active || e.pointerId !== activePointerId) return;
-  active.endDrag();
-  // Explicitly release the capture we took (browsers auto-release on
-  // pointerup, but pointercancel + the multi-pointer guard above make the
-  // explicit release the safe path).
-  if (captureEl?.hasPointerCapture?.(e.pointerId)) {
-    captureEl.releasePointerCapture(e.pointerId);
-  }
+  const wheel = active;
+  const capture = captureEl;
   active = null;
   activePointerId = null;
   captureEl = null;
+  wheel.endDrag();
+  if (capture?.hasPointerCapture?.(e.pointerId)) {
+    capture.releasePointerCapture(e.pointerId);
+  }
 }
 
 function nodePos(i: number, n: number, r: number, rotation: number) {
@@ -167,8 +166,9 @@ const selectedMask = computed(() => props.masks[maskWheel.selectedIdx.value]);
       :viewBox="`0 0 ${VIEW_W} ${VIEW_H}`"
       :preserveAspectRatio="side === 'left' ? 'xMinYMid slice' : 'xMaxYMid slice'"
       @pointermove="onPointerMove"
-      @pointerup="onPointerUp"
-      @pointercancel="onPointerUp"
+      @pointerup="finishPointerDrag"
+      @pointercancel="finishPointerDrag"
+      @lostpointercapture="finishPointerDrag"
     >
       <!-- faint ring guides -->
       <circle :cx="cx" :cy="cy" :r="INNER_R" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="1" />

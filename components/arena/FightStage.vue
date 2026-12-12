@@ -253,7 +253,7 @@ async function streamMockBout(myRun: number) {
   // bout complete — short pause then verdict
   if (unmounted || myRun !== runSeq) return;
   await sleep(900);
-  if (!unmounted && myRun === runSeq) void toVerdict(myRun);
+  if (!unmounted && myRun === runSeq) void toVerdict(myRun, "demo");
 }
 
 function rollScores(): { winner: Side; scores: Record<string, ScorePair> } {
@@ -268,14 +268,14 @@ function rollScores(): { winner: Side; scores: Record<string, ScorePair> } {
   return { winner: w, scores };
 }
 
-async function toVerdict(myRun: number) {
+async function toVerdict(myRun: number, transcriptSource: "demo" | "live") {
   if (unmounted || myRun !== runSeq) return;
   // Try a real AI-judged verdict if we have an API key + actual transcript.
   // Otherwise fall back to mock random scoring.
   const apiKey = settings.apiKey?.trim();
   const haveTranscript = messages.value.length > 0;
 
-  if (apiKey && haveTranscript) {
+  if (transcriptSource === "live" && apiKey && haveTranscript) {
     deliberating.value = true;
     const ctrl = new AbortController();
     abortCtrl?.abort();
@@ -384,7 +384,7 @@ async function redoLastTurn() {
   } finally {
     if (!unmounted && myRun === runSeq && !ctrl.signal.aborted && !streamError.value) {
       await sleep(500);
-      if (!unmounted && myRun === runSeq && !ctrl.signal.aborted) void toVerdict(myRun);
+      if (!unmounted && myRun === runSeq && !ctrl.signal.aborted) void toVerdict(myRun, "live");
     }
   }
 }
@@ -546,7 +546,7 @@ async function startBout() {
   } finally {
     if (!unmounted && myRun === runSeq && !ctrl.signal.aborted && !streamError.value) {
       await sleep(900);
-      if (!unmounted && myRun === runSeq && !ctrl.signal.aborted) void toVerdict(myRun);
+      if (!unmounted && myRun === runSeq && !ctrl.signal.aborted) void toVerdict(myRun, "live");
     }
   }
 }

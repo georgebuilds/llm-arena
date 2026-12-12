@@ -166,6 +166,46 @@ describe("useBoutStream", () => {
     }
   });
 
+  it("ends the turn at DONE and cancels an open response body", async () => {
+    const encoder = new TextEncoder();
+    const origFetch = globalThis.fetch;
+    let cancelled = false;
+    const response = new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encoder.encode(
+          'data: {"choices":[{"delta":{"content":"Reply"}}]}\n\n' +
+          'data: {"usage":{"total_tokens":12}}\n\n' +
+          'data: [DONE]\n\n' +
+          'data: {"error":"trailing frame"}\n\n',
+        ));
+      },
+      cancel() { cancelled = true; },
+    }));
+    globalThis.fetch = async () => response;
+
+    try {
+      const ended: Array<{ text: string; total?: number }> = [];
+      const errors: string[] = [];
+      await streamBout({
+        apiKey: "test-key",
+        left: { modelId: "m1", systemPrompt: "s" },
+        right: { modelId: "m2", systemPrompt: "s" },
+        topic: "topic",
+        rounds: 1,
+        maxAdditionalTurns: 1,
+        signal: new AbortController().signal,
+        onTurnEnd: (_side, text, usage) => ended.push({ text, total: usage?.totalTokens }),
+        onError: (message) => errors.push(message),
+      });
+
+      assert.deepEqual(errors, []);
+      assert.deepEqual(ended, [{ text: "Reply", total: 12 }]);
+      assert.equal(cancelled, true);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
   it("validates judgeBout payloads against primitive JSON, array/empty scores, and normalizes criterion keys", async () => {
     const origFetch = globalThis.fetch;
     const baseArgs = {

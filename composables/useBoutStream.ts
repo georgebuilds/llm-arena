@@ -112,12 +112,17 @@ export async function streamBout(args: StreamBoutArgs): Promise<void> {
       const decoder = new TextDecoder();
       let buffer = "";
       let streamErr: string | null = null;
+      let complete = false;
 
       const handleLine = (raw: string): boolean => {
         const line = raw.trim();
         if (!line.startsWith("data:")) return false;
         const data = line.slice(5).trim();
-        if (!data || data === "[DONE]") return false;
+        if (!data) return false;
+        if (data === "[DONE]") {
+          complete = true;
+          return true;
+        }
         try {
           const json = JSON.parse(data);
           if (json?.error) {
@@ -157,9 +162,9 @@ export async function streamBout(args: StreamBoutArgs): Promise<void> {
           for (const raw of lines) {
             if (handleLine(raw) || args.signal.aborted) break;
           }
-          if (streamErr || args.signal.aborted) break;
+          if (complete || streamErr || args.signal.aborted) break;
         }
-        if (!streamErr && !args.signal.aborted) {
+        if (!complete && !streamErr && !args.signal.aborted) {
           buffer += decoder.decode();
           if (buffer.trim()) {
             for (const raw of buffer.split("\n")) {

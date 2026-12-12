@@ -95,6 +95,9 @@ describe("stores/loadout", () => {
       { id: "missing-scores", timestamp: 1, leftModelId: "a", rightModelId: "b", winner: "left", transcript: [] },
       { ...valid, id: "bad-winner", winner: "center" },
       { ...valid, id: "bad-transcript", transcript: "not-an-array" },
+      { ...valid, id: "null-score", scores: { clarity: null } },
+      { ...valid, id: "string-score", scores: { clarity: { left: "85", right: 78 } } },
+      { ...valid, id: "missing-score", scores: { clarity: { left: 85 } } },
       valid,
     ];
     const restore = installMockWindow({
