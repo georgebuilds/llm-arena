@@ -34,7 +34,7 @@ function ago(ts: number) {
 }
 function totalScore(b: BoutRecord, side: "left" | "right") {
   let n = 0;
-  for (const id in b.scores) n += b.scores[id]?.[side] ?? 0;
+  for (const score of Object.values(b.scores)) n += score[side];
   return n;
 }
 function clearAll() {
@@ -97,6 +97,7 @@ onBeforeUnmount(() => {
             <span
               class="row-winner"
               :class="`won-${b.winner}`"
+              :title="b.unscoredCriteria?.length ? 'Scored criteria total' : undefined"
               :style="{
                 '--accent': brandColor(b.winner === 'left' ? b.leftModelId : b.rightModelId),
               }"
@@ -127,6 +128,10 @@ onBeforeUnmount(() => {
                     <span class="score-sep">/</span>
                     <span :style="{ color: brandColor(b.rightModelId) }">{{ s.right }}</span>
                   </span>
+                </div>
+                <div v-for="id in b.unscoredCriteria" :key="id" class="detail-score-row">
+                  <span class="score-label">{{ id }}</span>
+                  <span>Unscored</span>
                 </div>
               </div>
 

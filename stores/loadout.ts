@@ -20,6 +20,7 @@ export interface BoutRecord {
   winner: "left" | "right";
   reason: string;
   scores: Record<string, { left: number; right: number }>;
+  unscoredCriteria?: string[];
   judged: boolean; // true if AI-judged, false if mock
 }
 
@@ -52,6 +53,12 @@ function isValidBoutRecord(v: unknown): v is BoutRecord {
     typeof score === "object" &&
     Number.isFinite(score.left) &&
     Number.isFinite(score.right)
+  )) {
+    return false;
+  }
+  if (r.unscoredCriteria !== undefined && (
+    !Array.isArray(r.unscoredCriteria) ||
+    !r.unscoredCriteria.every((id) => typeof id === "string")
   )) {
     return false;
   }
