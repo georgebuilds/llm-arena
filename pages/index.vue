@@ -8,6 +8,8 @@ import LoadoutStage from "~/components/arena/LoadoutStage.vue";
 import BriefingStage from "~/components/arena/BriefingStage.vue";
 import FightStage from "~/components/arena/FightStage.vue";
 
+import SampleExchange from "~/components/arena/SampleExchange.vue";
+
 const foley = useFoley();
 // Default to true during SSR to avoid hydration mismatch; synced from
 // localStorage in onMounted alongside settings and loadout hydration.
@@ -85,12 +87,6 @@ function go(next: ArenaStage) {
   }
 }
 
-// — Live viewport readout for the desktop gate —
-const viewport = ref("—");
-function updateViewport() {
-  if (typeof window === "undefined") return;
-  viewport.value = `${window.innerWidth} × ${window.innerHeight}`;
-}
 onMounted(() => {
   // Hydrate persisted API key, audio mute state, random model picks, and bout
   // history client-only (after SSR hydration) so the prerendered HTML stays
@@ -98,13 +94,10 @@ onMounted(() => {
   settings.hydrateFromStorage();
   audioOn.value = !foley.isMuted();
   loadout.init();
-  updateViewport();
-  window.addEventListener("resize", updateViewport);
   document.addEventListener("mousedown", onDocClick);
   document.addEventListener("keydown", onDocKey);
 });
 onBeforeUnmount(() => {
-  if (typeof window !== "undefined") window.removeEventListener("resize", updateViewport);
   if (typeof document !== "undefined") {
     document.removeEventListener("mousedown", onDocClick);
     document.removeEventListener("keydown", onDocKey);
@@ -131,23 +124,7 @@ onBeforeUnmount(() => {
     <div class="bg-grid" aria-hidden="true" />
     <div class="bg-vignette" aria-hidden="true" />
 
-    <!-- Mobile / narrow-viewport blackout — desktop-only experience -->
-    <aside class="desktop-gate" aria-live="polite">
-      <div class="dg-card">
-        <div class="dg-mark" aria-hidden="true">◆</div>
-        <div class="dg-eyebrow">LLM Arena · Restricted Access</div>
-        <h1 class="dg-title">Built for the big screen.</h1>
-        <p class="dg-body">
-          The wheels need room. Bring this back on a wider display —
-          a laptop, a desktop, anything past <span class="dg-num">1024px</span> wide.
-        </p>
-        <div class="dg-meta">
-          <span class="dg-stat"><span class="dg-stat-label">your viewport</span><span class="dg-stat-val">{{ viewport }} px</span></span>
-          <span class="dg-divider" />
-          <span class="dg-stat"><span class="dg-stat-label">required</span><span class="dg-stat-val">≥ 1024 px</span></span>
-        </div>
-      </div>
-    </aside>
+    <SampleExchange class="mobile-reader" />
 
     <header class="notch" :title="stepLabel">
       <div class="notch-inner">
@@ -165,6 +142,7 @@ onBeforeUnmount(() => {
             {{ s.label }}
           </span>
         </nav>
+        <NuxtLink v-if="stage === 'loadout'" class="sample-link" to="/sample/">Read sample</NuxtLink>
         <button
           class="notch-key"
           :class="{ set: hasKey }"
@@ -503,94 +481,12 @@ onBeforeUnmount(() => {
   transform: translateY(-12px) scale(0.99);
 }
 
-/* ── Desktop gate ───────────────────────────────────────────── */
-.desktop-gate {
-  display: none;
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  align-items: center;
-  justify-content: center;
-  padding: 32px;
-  background:
-    radial-gradient(ellipse at 50% 30%, #1a2030 0%, transparent 60%),
-    radial-gradient(ellipse at 50% 100%, #0e1118 0%, transparent 50%),
-    #06080c;
-}
-.dg-card {
-  max-width: 420px;
-  text-align: center;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-}
-.dg-mark {
-  color: #6fe1f3;
-  font-size: 28px;
-  margin-bottom: 4px;
-  filter: drop-shadow(0 0 16px rgba(111, 225, 243, 0.6));
-}
-.dg-eyebrow {
-  font-size: 9px;
-  letter-spacing: 0.5em;
-  color: #6e747e;
-  text-transform: uppercase;
-}
-.dg-title {
-  font-size: 28px;
-  font-weight: 200;
-  letter-spacing: 0.05em;
-  margin: 0;
-  color: #e8ebf0;
-  line-height: 1.2;
-}
-.dg-body {
-  font-size: 13px;
-  color: #8b929d;
-  line-height: 1.6;
-  margin: 0;
-}
-.dg-num {
-  color: #c8ccd2;
-  font-variant-numeric: tabular-nums;
-}
-.dg-meta {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-top: 10px;
-  padding-top: 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  width: 100%;
-  justify-content: center;
-}
-.dg-stat {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-.dg-stat-label {
-  font-size: 9px;
-  letter-spacing: 0.4em;
-  color: #4a4f58;
-  text-transform: uppercase;
-}
-.dg-stat-val {
-  font-size: 13px;
-  color: #c8ccd2;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.05em;
-}
-.dg-divider {
-  width: 1px;
-  height: 28px;
-  background: rgba(255, 255, 255, 0.08);
-}
+.mobile-reader { display: none; }
+.sample-link { font-size: 12px; color: #85dfed; text-decoration: underline; }
 
-/* engage gate, hide the experience */
 @media (max-width: 1023px), (max-height: 580px) {
-  .desktop-gate { display: flex; }
+  .arena { position: static; overflow: visible; }
+  .mobile-reader { display: block; min-height: 100vh; }
   .bg-grid, .bg-vignette, .notch, .key-popover,
   :deep(.stage), :deep(.briefing), :deep(.fight) {
     display: none !important;

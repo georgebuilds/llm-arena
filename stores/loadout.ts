@@ -15,6 +15,11 @@ export interface BoutRecord {
   rightMaskId: string;
   mode: string;
   topic: string;
+  openingPrompt?: string;
+  leftProviderId?: string;
+  rightProviderId?: string;
+  judgeProviderId?: string;
+  transcriptSource?: "live" | "demo" | "mixed";
   rounds: number;
   transcript: { side: "left" | "right"; text: string }[];
   winner: "left" | "right";
@@ -41,6 +46,10 @@ function isValidBoutRecord(v: unknown): v is BoutRecord {
     typeof r.topic !== "string" ||
     typeof r.rounds !== "number" || !Number.isFinite(r.rounds) ||
     (r.winner !== "left" && r.winner !== "right") ||
+    ["openingPrompt", "leftProviderId", "rightProviderId", "judgeProviderId"].some(
+      (key) => r[key] !== undefined && typeof r[key] !== "string"
+    ) ||
+    (r.transcriptSource !== undefined && r.transcriptSource !== "live" && r.transcriptSource !== "demo" && r.transcriptSource !== "mixed") ||
     typeof r.reason !== "string" ||
     typeof r.judged !== "boolean" ||
     !Array.isArray(r.transcript) ||
