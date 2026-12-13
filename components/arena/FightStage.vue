@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { useLoadout } from "~/stores/loadout";
+import { boutContext, boutText, singleBoutLimit } from "~/utils/boutResult";
+import { useLoadout, type BoutRecord } from "~/stores/loadout";
 import { useSettingsStore } from "~/stores/settings";
 import { useFoley } from "~/composables/useFoley";
 import { streamBout, buildBoutSystemPrompt, judgeBout, type TurnUsage } from "~/composables/useBoutStream";
@@ -49,6 +50,7 @@ const verdictScores = ref<Record<string, ScorePair>>({});
 const verdictReason = ref<string>("");
 const verdictDismissed = ref(false);
 const deliberating = ref(false);
+const completedBout = ref<BoutRecord | null>(null);
 /** OpenRouter id of the judge model — picked in the briefing UI. Falls back
  *  to Anthropic Sonnet (clean JSON) if the configured one isn't found. */
 const judgeOpenrouterId = computed(() => {
@@ -271,14 +273,14 @@ function rollScores(): { winner: Side; scores: Record<string, ScorePair> } {
   return { winner: w, scores };
 }
 
-async function toVerdict(myRun: number, transcriptSource: "demo" | "live") {
+async function toVerdict(myRun: number, transcriptSource: "demo" | "live" | "mixed") {
   if (unmounted || myRun !== runSeq) return;
   // Try a real AI-judged verdict if we have an API key + actual transcript.
   // Otherwise fall back to mock random scoring.
   const apiKey = settings.apiKey?.trim();
   const haveTranscript = messages.value.length > 0;
 
-  if (transcriptSource === "live" && apiKey && haveTranscript) {
+  if (transcriptSource !== "demo" && apiKey && haveTranscript) {
     deliberating.value = true;
     const ctrl = new AbortController();
     abortCtrl?.abort();
@@ -302,7 +304,7 @@ async function toVerdict(myRun: number, transcriptSource: "demo" | "live") {
       verdictDismissed.value = false;
       phase.value = "verdict";
       foley.bell();
-      recordCurrentBout(true);
+      recordCurrentBout(true, transcriptSource);
       return;
     } catch (e) {
       // Judge failed — log and fall through to mock so the bout still resolves
@@ -326,13 +328,18 @@ async function toVerdict(myRun: number, transcriptSource: "demo" | "live") {
   verdictDismissed.value = false;
   phase.value = "verdict";
   foley.bell();
-  recordCurrentBout(false);
+  recordCurrentBout(false, transcriptSource);
 }
 
 /** Persist the current bout to history. Called once per verdict. */
-function recordCurrentBout(wasJudged: boolean) {
+function recordCurrentBout(wasJudged: boolean, source: "demo" | "live" | "mixed") {
   if (!winner.value || messages.value.length === 0) return;
-  loadout.recordBout({
+  completedBout.value = loadout.recordBout({
+    transcriptSource: source,
+    judgeProviderId: judgeOpenrouterId.value,
+    leftProviderId: leftModel.value.openrouterId,
+    rightProviderId: rightModel.value.openrouterId,
+    openingPrompt: modeSeed(loadout.mode, loadout.topic),
     leftModelId: leftModel.value.id,
     leftMaskId: leftMask.value.id,
     rightModelId: rightModel.value.id,
@@ -361,6 +368,7 @@ async function redoLastTurn() {
   // cannot pop a second turn before phase leaves "verdict".
   cancelActiveRun();
   const myRun = runSeq;
+  const source = completedBout.value?.transcriptSource === "live" ? "live" : "mixed";
   messages.value.pop();
   draft.value = null;
   winner.value = null;
@@ -388,7 +396,7 @@ async function redoLastTurn() {
   } finally {
     if (!unmounted && myRun === runSeq && !ctrl.signal.aborted && !streamError.value) {
       await sleep(500);
-      if (!unmounted && myRun === runSeq && !ctrl.signal.aborted) void toVerdict(myRun, "live");
+      if (!unmounted && myRun === runSeq && !ctrl.signal.aborted) void toVerdict(myRun, source);
     }
   }
 }
@@ -396,36 +404,9 @@ async function redoLastTurn() {
 // — Copy verdict + transcript to clipboard —
 const copied = ref(false);
 async function copyTranscript() {
-  const lines: string[] = [];
-  lines.push(`${leftModel.value.displayName} (${leftMask.value.name}) vs ${rightModel.value.displayName} (${rightMask.value.name})`);
-  lines.push(`Mode: ${loadout.mode} · ${loadout.rounds} round${loadout.rounds === 1 ? '' : 's'}`);
-  if (loadout.topic) lines.push(`Topic: ${loadout.topic}`);
-  if (winner.value) {
-    const w = winner.value === "left" ? leftModel.value.displayName : rightModel.value.displayName;
-    lines.push(`Champion: ${w}`);
-  }
-  if (verdictReason.value) lines.push(`"${verdictReason.value}"`);
-  lines.push("");
-  lines.push("— transcript —");
-  lines.push("");
-  for (const m of messages.value) {
-    const name = m.side === "left" ? leftModel.value.displayName : rightModel.value.displayName;
-    lines.push(`[${name}]`);
-    lines.push(m.text);
-    lines.push("");
-  }
-  if (Object.keys(verdictScores.value).length) {
-    lines.push("— scores —");
-    for (const id in verdictScores.value) {
-      const s = verdictScores.value[id];
-      lines.push(`${id.padEnd(14)} ${String(s.left).padStart(3)} / ${String(s.right).padStart(3)}`);
-    }
-    for (const id of unscoredCriteria.value) {
-      lines.push(`${id.padEnd(14)} Unscored`);
-    }
-  }
+  if (!completedBout.value) return;
   try {
-    await navigator.clipboard.writeText(lines.join("\n"));
+    await navigator.clipboard.writeText(boutText(completedBout.value));
     copied.value = true;
     foley.snap();
     window.clearTimeout(copyTimer);
@@ -653,11 +634,16 @@ onBeforeUnmount(() => {
       <section v-if="phase === 'verdict' && !verdictDismissed" class="verdict" key="verdict">
         <header class="verdict-head">
           <div class="verdict-eyebrow">— Verdict —</div>
-          <div class="verdict-decision">By unanimous decision</div>
+          <div class="verdict-decision">{{ completedBout?.judged ? 'AI verdict' : 'Random mock verdict' }}</div>
+          <p class="result-limit">{{ singleBoutLimit }}</p>
+          <details v-if="completedBout" class="result-context">
+            <summary>Prompt, models and format</summary>
+            <p>{{ boutContext(completedBout) }}</p>
+          </details>
         </header>
 
         <div class="verdict-winner" :style="{ '--accent': BRANDS[winnerModel.brand].color }">
-          <div class="winner-tag">CHAMPION</div>
+          <div class="winner-tag">WINNER OF THIS BOUT</div>
           <div class="winner-name">{{ winnerModel.displayName }}</div>
           <div class="winner-mask" :style="{ color: winnerMask.color }">
             wearing the {{ winnerMask.name }} mask
@@ -768,6 +754,12 @@ onBeforeUnmount(() => {
           </Transition>
           <button class="bout-abort" @click="emit('abort')" title="abort bout (esc)">esc</button>
         </header>
+        <details v-if="phase === 'verdict' && completedBout && verdictDismissed" class="result-context transcript-context">
+          <summary>Prompt and scorecard for this exchange</summary>
+          <p>{{ boutContext(completedBout) }}</p>
+          <p v-for="(pair, criterion) in completedBout.scores" :key="criterion">{{ criterion }} (left / right): {{ pair.left }} / {{ pair.right }}</p>
+          <p v-for="criterion in completedBout.unscoredCriteria" :key="criterion">{{ criterion }}: Unscored</p>
+        </details>
         <div v-if="loadout.topic" class="bout-topic" :title="loadout.topic">
           &ldquo;{{ loadout.topic }}&rdquo;
         </div>
@@ -1357,6 +1349,8 @@ onBeforeUnmount(() => {
   top: 50%;
   transform: translate(-50%, -50%);
   width: min(640px, 86vw);
+  max-height: calc(100% - 96px);
+  overflow-y: auto;
   z-index: 9;
   text-align: center;
   display: flex;
@@ -1372,6 +1366,11 @@ onBeforeUnmount(() => {
     0 0 60px -10px rgba(255, 232, 168, 0.15);
 }
 
+.result-limit, .result-context { color: #c0cbd7; font-size: 13px; }
+.result-context { text-align: left; }
+.transcript-context { padding: .5rem 1rem; max-height: 45%; overflow: auto; flex-shrink: 0; }
+.result-context summary { cursor: pointer; }
+.result-context p { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .verdict-head { display: flex; flex-direction: column; gap: 6px; }
 .verdict-eyebrow {
   font-size: 10px;

@@ -9,12 +9,14 @@ in Demo mode with a mock script so the UI can be explored without spending.
 
 ## The arena
 
-The site is a single page at [/](https://llm-arena.app) with a three-act
+The [desktop arena](https://georgebuilds.github.io/llm-arena/) has a three-act
 flow: loadout → briefing → bout. The loadout uses two pairs of concentric
 wheels (inner = model, outer = mask) that the user spins to pick fighters.
 The briefing configures rounds, mode, topic, judge model, and judging lens.
 The bout streams the two models against each other in real time, then an AI
 judge produces a structured verdict (winner, reason, scores per criterion).
+
+At phone widths, the landing page shows a completed [scripted debate](https://georgebuilds.github.io/llm-arena/sample/). Its permalink includes both turns, the opening prompt, model roles, selected criteria and omitted score. The sample uses authored replies and illustrative scores. Each bout result describes one exchange only. Personal bouts can be copied as text.
 
 ## Concepts
 

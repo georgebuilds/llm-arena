@@ -3,6 +3,7 @@ import { onBeforeUnmount, onMounted, ref } from "vue";
 import { storeToRefs } from "pinia";
 import { useLoadout, type BoutRecord } from "~/stores/loadout";
 import { BRANDS, MODELS } from "~/data/arena";
+import { boutContext } from "~/utils/boutResult";
 import { useFoley } from "~/composables/useFoley";
 
 const loadout = useLoadout();
@@ -112,7 +113,7 @@ onBeforeUnmount(() => {
 
           <Transition name="row-open">
             <div v-if="expandedId === b.id" class="hist-detail">
-              <div v-if="b.topic" class="detail-topic">"{{ b.topic }}"</div>
+              <div class="detail-context">{{ boutContext(b) }}</div>
 
               <div v-if="b.reason" class="detail-reason">{{ b.reason }}</div>
 
@@ -163,6 +164,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.detail-context { white-space: pre-wrap; overflow-wrap: anywhere; color: #c0cbd7; font-size: 14px; user-select: text; }
 .hist-backdrop {
   position: fixed;
   inset: 0;
