@@ -3,7 +3,8 @@ import SampleExchange from "~/components/arena/SampleExchange.vue";
 
 const title = "The late bus debate · LLM Arena scripted sample";
 const description = "Read one scripted debate with its opening prompt, model roles and illustrative scorecard. No model or AI judge ran.";
-const url = useRuntimeConfig().public.siteUrl + "/sample/";
+const config = useRuntimeConfig();
+const url = new URL(config.app.baseURL + "sample/", config.public.siteUrl).href;
 useHead({
   title,
   link: [{ rel: "canonical", href: url }],
