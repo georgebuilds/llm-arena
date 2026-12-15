@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -140,6 +141,40 @@ describe("stores/settings", () => {
       settings.hydrateFromStorage();
       assert.equal(settings.apiKey, "sk-or-v1-secret");
       assert.equal(settings.hasApiKey, true);
+    } finally {
+      restore();
+    }
+  });
+
+  it("ignores empty or whitespace drafts in saveDraft and guards Enter submission in pages/index.vue", () => {
+    const writes: string[] = [];
+    const restore = installMockWindow({
+      localStorage: {
+        getItem: (k: string) =>
+          k === "arena:settings" ? JSON.stringify({ apiKey: "sk-or-v1-existing" }) : null,
+        setItem: (_k: string, v: string) => {
+          writes.push(v);
+        },
+      },
+    });
+    try {
+      setActivePinia(createPinia());
+      const settings = useSettingsStore();
+      assert.equal(settings.apiKey, "sk-or-v1-existing");
+
+      assert.equal(settings.saveDraft(""), false);
+      assert.equal(settings.saveDraft("   \t\n "), false);
+      assert.equal(settings.apiKey, "sk-or-v1-existing");
+      assert.equal(writes.length, 0);
+
+      assert.equal(settings.saveDraft("  sk-or-v1-updated  "), true);
+      assert.equal(settings.apiKey, "sk-or-v1-updated");
+      assert.deepEqual(writes, [JSON.stringify({ apiKey: "sk-or-v1-updated" })]);
+
+      const pageSource = readFileSync(resolve(rootDir, "pages/index.vue"), "utf8");
+      const saveKeyFn = pageSource.match(/function saveKey\s*\(\)\s*\{([^}]*)\}/);
+      assert.ok(saveKeyFn, "expected saveKey() function in pages/index.vue");
+      assert.match(saveKeyFn[1], /saveDraft\s*\(\s*keyDraft\.value\s*\)|keyDraft\.value\.trim\(\)/);
     } finally {
       restore();
     }

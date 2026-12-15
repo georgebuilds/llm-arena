@@ -2,10 +2,11 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { boutContext, boutText, singleBoutLimit } from "~/utils/boutResult";
+import { createFightLifecycle } from "~/utils/fightLifecycle";
 import { useLoadout, type BoutRecord } from "~/stores/loadout";
 import { useSettingsStore } from "~/stores/settings";
 import { useFoley } from "~/composables/useFoley";
-import { streamBout, buildBoutSystemPrompt, judgeBout, type TurnUsage } from "~/composables/useBoutStream";
+import { streamBout, buildBoutSystemPrompt, formatJudgeLabel, judgeBout, type TurnUsage } from "~/composables/useBoutStream";
 import { BRANDS, JUDGING_CRITERIA, MASK_PROMPTS, MODELS } from "~/data/arena";
 import Helmet from "./Helmet.vue";
 
@@ -30,10 +31,7 @@ const leftPulse = ref(false);
 const rightPulse = ref(false);
 const streamError = ref<string | null>(null);
 const tokenTotals = ref<{ left: number; right: number }>({ left: 0, right: 0 });
-let runSeq = 0;
-let unmounted = false;
 let copyTimer = 0;
-let abortCtrl: AbortController | null = null;
 
 function addUsage(side: Side, usage?: TurnUsage) {
   if (!usage) return;
@@ -101,7 +99,7 @@ const announcedRound = ref(1);
 const roundFlash = ref<number | null>(null);
 let roundFlashTimer = 0;
 watch(roundNumber, (n) => {
-  if (phase.value !== "fighting") return;
+  if (lifecycle.closed || phase.value !== "fighting") return;
   if (n <= announcedRound.value) return;
   if (n > rounds.value) return;
   announcedRound.value = n;
@@ -117,21 +115,10 @@ const rightBrandColor = computed(() => BRANDS[rightModel.value.brand].color);
 const emit = defineEmits<{ abort: [] }>();
 
 // — choreography —
-const timers: number[] = [];
 // Per-side flash timeout — reused (cleared + reset) on every chunk so a long
 // stream doesn't accumulate thousands of stale ids in `timers`.
 const flashTimers: Record<Side, number> = { left: 0, right: 0 };
-function schedule(ms: number, fn: () => void) {
-  const id = window.setTimeout(() => {
-    const idx = timers.indexOf(id);
-    if (idx !== -1) timers.splice(idx, 1);
-    fn();
-  }, ms);
-  timers.push(id);
-}
-function clearTimers() {
-  for (const t of timers) window.clearTimeout(t);
-  timers.length = 0;
+function clearTransientUiTimers() {
   window.clearTimeout(flashTimers.left);
   window.clearTimeout(flashTimers.right);
   window.clearTimeout(roundFlashTimer);
@@ -141,14 +128,27 @@ function clearTimers() {
   leftPulse.value = false;
   rightPulse.value = false;
   shake.value = false;
+  deliberating.value = false;
+}
+const lifecycle = createFightLifecycle({
+  onCancel: clearTransientUiTimers,
+  onCleanup: () => {
+    window.clearTimeout(copyTimer);
+    copyTimer = 0;
+    window.removeEventListener("keydown", onKey);
+  },
+});
+function schedule(ms: number, fn: () => void) {
+  lifecycle.schedule(ms, fn);
 }
 function cancelActiveRun() {
-  runSeq++;
-  abortCtrl?.abort();
-  abortCtrl = null;
-  clearTimers();
+  return lifecycle.cancelActiveRun();
+}
+function abortFight() {
+  lifecycle.abort(() => emit("abort"));
 }
 function shakeBeat() {
+  if (lifecycle.closed) return;
   shake.value = true;
   schedule(180, () => { shake.value = false; });
 }
@@ -219,17 +219,11 @@ const MOCK_LINES: string[] = [
 ];
 
 function sleep(ms: number) {
-  return new Promise<void>((res) => {
-    const t = window.setTimeout(() => {
-      const idx = timers.indexOf(t);
-      if (idx !== -1) timers.splice(idx, 1);
-      res();
-    }, ms);
-    timers.push(t);
-  });
+  return lifecycle.sleep(ms);
 }
 
 function flash(side: Side) {
+  if (lifecycle.closed) return;
   const target = side === "left" ? leftPulse : rightPulse;
   target.value = true;
   window.clearTimeout(flashTimers[side]);
@@ -239,26 +233,26 @@ function flash(side: Side) {
 async function streamMockBout(myRun: number) {
   const totalTurns = Math.max(2, rounds.value * 2);
   for (let i = 0; i < totalTurns; i++) {
-    if (unmounted || myRun !== runSeq) return;
+    if (!lifecycle.isActive(myRun)) return;
     const side: Side = i % 2 === 0 ? "left" : "right";
     const text = MOCK_LINES[i % MOCK_LINES.length];
     draft.value = { side, text: "" };
     for (const ch of text) {
-      if (unmounted || myRun !== runSeq) return;
+      if (!lifecycle.isActive(myRun)) return;
       await sleep(38);
-      if (unmounted || myRun !== runSeq || !draft.value) return;
+      if (!lifecycle.isActive(myRun) || !draft.value) return;
       draft.value.text += ch;
       flash(side);
     }
-    if (unmounted || myRun !== runSeq || !draft.value) return;
+    if (!lifecycle.isActive(myRun) || !draft.value) return;
     messages.value.push(draft.value);
     draft.value = null;
     await sleep(550);
   }
   // bout complete — short pause then verdict
-  if (unmounted || myRun !== runSeq) return;
+  if (!lifecycle.isActive(myRun)) return;
   await sleep(900);
-  if (!unmounted && myRun === runSeq) void toVerdict(myRun, "demo");
+  if (lifecycle.isActive(myRun)) void toVerdict(myRun, "demo");
 }
 
 function rollScores(): { winner: Side; scores: Record<string, ScorePair> } {
@@ -274,29 +268,28 @@ function rollScores(): { winner: Side; scores: Record<string, ScorePair> } {
 }
 
 async function toVerdict(myRun: number, transcriptSource: "demo" | "live" | "mixed") {
-  if (unmounted || myRun !== runSeq) return;
+  if (!lifecycle.isActive(myRun)) return;
   // Try a real AI-judged verdict if we have an API key + actual transcript.
   // Otherwise fall back to mock random scoring.
   const apiKey = settings.apiKey?.trim();
   const haveTranscript = messages.value.length > 0;
 
   if (transcriptSource !== "demo" && apiKey && haveTranscript) {
+    const ctrl = lifecycle.beginAbortable();
+    if (!ctrl) return;
     deliberating.value = true;
-    const ctrl = new AbortController();
-    abortCtrl?.abort();
-    abortCtrl = ctrl;
     try {
       const result = await judgeBout({
         apiKey,
         judgeModelId: judgeOpenrouterId.value,
-        leftLabel: leftModel.value.displayName,
-        rightLabel: rightModel.value.displayName,
+        leftLabel: formatJudgeLabel("left", leftModel.value.displayName, leftMask.value.name),
+        rightLabel: formatJudgeLabel("right", rightModel.value.displayName, rightMask.value.name),
         topic: loadout.topic,
         criteria: effectiveCriteria.value,
         transcript: messages.value.map((m) => ({ side: m.side, content: m.text })),
         signal: ctrl.signal,
       });
-      if (unmounted || myRun !== runSeq || ctrl.signal.aborted) return;
+      if (!lifecycle.isActive(myRun, ctrl.signal)) return;
       winner.value = result.winner;
       verdictScores.value = result.scores;
       verdictReason.value = result.reason;
@@ -309,8 +302,8 @@ async function toVerdict(myRun: number, transcriptSource: "demo" | "live" | "mix
     } catch (e) {
       // Judge failed — log and fall through to mock so the bout still resolves
       const err = e as { name?: string; message?: string };
-      if (unmounted || myRun !== runSeq || ctrl.signal.aborted || err.name === "AbortError") {
-        if (myRun === runSeq) deliberating.value = false;
+      if (!lifecycle.isActive(myRun, ctrl.signal) || err.name === "AbortError") {
+        if (myRun === lifecycle.runSeq) deliberating.value = false;
         return;
       }
       console.error("[judge]", err.message ?? e);
@@ -319,7 +312,7 @@ async function toVerdict(myRun: number, transcriptSource: "demo" | "live" | "mix
     }
   }
 
-  if (unmounted || myRun !== runSeq) return;
+  if (!lifecycle.isActive(myRun)) return;
   // Mock fallback (no API key, no transcript, or judge errored)
   const { winner: w, scores } = rollScores();
   winner.value = w;
@@ -333,7 +326,7 @@ async function toVerdict(myRun: number, transcriptSource: "demo" | "live" | "mix
 
 /** Persist the current bout to history. Called once per verdict. */
 function recordCurrentBout(wasJudged: boolean, source: "demo" | "live" | "mixed") {
-  if (!winner.value || messages.value.length === 0) return;
+  if (lifecycle.closed || !winner.value || messages.value.length === 0) return;
   completedBout.value = loadout.recordBout({
     transcriptSource: source,
     judgeProviderId: judgeOpenrouterId.value,
@@ -358,7 +351,7 @@ function recordCurrentBout(wasJudged: boolean, source: "demo" | "live" | "mixed"
 
 // — Regenerate the last turn: pop the last message, re-stream that side, re-judge —
 async function redoLastTurn() {
-  if (!messages.value.length || phase.value !== "verdict") return;
+  if (lifecycle.closed || !messages.value.length || phase.value !== "verdict") return;
   const apiKey = settings.apiKey?.trim();
   if (!apiKey) {
     streamError.value = "Regenerate needs an API key.";
@@ -366,8 +359,7 @@ async function redoLastTurn() {
   }
   // Reset verdict state and pop the last message synchronously so a double-click
   // cannot pop a second turn before phase leaves "verdict".
-  cancelActiveRun();
-  const myRun = runSeq;
+  const myRun = cancelActiveRun();
   const source = completedBout.value?.transcriptSource === "live" ? "live" : "mixed";
   messages.value.pop();
   draft.value = null;
@@ -383,20 +375,20 @@ async function redoLastTurn() {
   announcedRound.value = Math.max(1, Math.ceil(messages.value.length / 2) || 1);
   phase.value = "fighting";
   await nextTick();
-  if (unmounted || myRun !== runSeq) return;
+  if (!lifecycle.isActive(myRun)) return;
 
   // Stream just one additional turn from the current transcript
-  const ctrl = new AbortController();
-  abortCtrl = ctrl;
+  const ctrl = lifecycle.beginAbortable();
+  if (!ctrl) return;
   try {
     await runStream(apiKey, ctrl.signal, {
       initialTranscript: messages.value.map((m) => ({ side: m.side, content: m.text })),
       maxAdditionalTurns: 1,
     });
   } finally {
-    if (!unmounted && myRun === runSeq && !ctrl.signal.aborted && !streamError.value) {
+    if (lifecycle.isActive(myRun, ctrl.signal) && !streamError.value) {
       await sleep(500);
-      if (!unmounted && myRun === runSeq && !ctrl.signal.aborted) void toVerdict(myRun, source);
+      if (lifecycle.isActive(myRun, ctrl.signal)) void toVerdict(myRun, source);
     }
   }
 }
@@ -404,19 +396,23 @@ async function redoLastTurn() {
 // — Copy verdict + transcript to clipboard —
 const copied = ref(false);
 async function copyTranscript() {
-  if (!completedBout.value) return;
+  if (lifecycle.closed || !completedBout.value) return;
   try {
     await navigator.clipboard.writeText(boutText(completedBout.value));
+    if (lifecycle.closed) return;
     copied.value = true;
     foley.snap();
     window.clearTimeout(copyTimer);
     copyTimer = window.setTimeout(() => { copied.value = false; }, 1600);
   } catch {
-    streamError.value = "Couldn't copy — clipboard access denied.";
+    if (!lifecycle.closed) {
+      streamError.value = "Couldn't copy — clipboard access denied.";
+    }
   }
 }
 
 function rematch() {
+  if (lifecycle.closed) return;
   // reset bout state and restart sequence
   cancelActiveRun();
   messages.value = [];
@@ -492,13 +488,17 @@ function runStream(
     signal,
     initialTranscript: extra?.initialTranscript,
     maxAdditionalTurns: extra?.maxAdditionalTurns,
-    onTurnStart: (side) => { draft.value = { side, text: "" }; },
+    onTurnStart: (side) => {
+      if (lifecycle.closed || signal.aborted) return;
+      draft.value = { side, text: "" };
+    },
     onChunk: (side, chunk) => {
-      if (!draft.value) return;
+      if (lifecycle.closed || signal.aborted || !draft.value) return;
       draft.value.text += chunk; // mutate in place — avoids reallocating per token
       flash(side);
     },
     onTurnEnd: (side, fullText, usage) => {
+      if (lifecycle.closed || signal.aborted) return;
       if (draft.value) {
         messages.value.push({ side, text: fullText });
         draft.value = null;
@@ -506,6 +506,7 @@ function runStream(
       addUsage(side, usage);
     },
     onError: (msg) => {
+      if (lifecycle.closed || signal.aborted) return;
       draft.value = null;
       streamError.value = msg;
       console.error("[bout]", msg);
@@ -515,8 +516,8 @@ function runStream(
 
 /** Dispatch: real streaming if there's an API key, otherwise the mock script. */
 async function startBout() {
-  cancelActiveRun();
-  const myRun = runSeq;
+  if (lifecycle.closed) return;
+  const myRun = cancelActiveRun();
   streamError.value = null;
   deliberating.value = false;
 
@@ -526,29 +527,26 @@ async function startBout() {
     return;
   }
 
-  const ctrl = new AbortController();
-  abortCtrl = ctrl;
+  const ctrl = lifecycle.beginAbortable();
+  if (!ctrl) return;
 
   try {
     await runStream(apiKey, ctrl.signal);
   } finally {
-    if (!unmounted && myRun === runSeq && !ctrl.signal.aborted && !streamError.value) {
+    if (lifecycle.isActive(myRun, ctrl.signal) && !streamError.value) {
       await sleep(900);
-      if (!unmounted && myRun === runSeq && !ctrl.signal.aborted) void toVerdict(myRun, "live");
+      if (lifecycle.isActive(myRun, ctrl.signal)) void toVerdict(myRun, "live");
     }
   }
 }
 
 function onKey(e: KeyboardEvent) {
   if (e.defaultPrevented) return;
-  if (e.key === "Escape") emit("abort");
+  if (e.key === "Escape") abortFight();
 }
 
 onBeforeUnmount(() => {
-  unmounted = true;
-  cancelActiveRun();
-  window.clearTimeout(copyTimer);
-  window.removeEventListener("keydown", onKey);
+  lifecycle.dispose();
 });
 </script>
 
@@ -697,7 +695,7 @@ onBeforeUnmount(() => {
         </div>
 
         <footer class="verdict-actions">
-          <button class="action-btn" @click="emit('abort')">← New loadout</button>
+          <button class="action-btn" @click="abortFight">← New loadout</button>
           <button class="action-btn" @click="copyTranscript">
             {{ copied ? '✓ Copied' : '⧉ Copy' }}
           </button>
@@ -752,7 +750,7 @@ onBeforeUnmount(() => {
               <span class="active-verb">replying</span>
             </span>
           </Transition>
-          <button class="bout-abort" @click="emit('abort')" title="abort bout (esc)">esc</button>
+          <button class="bout-abort" @click="abortFight" title="abort bout (esc)">esc</button>
         </header>
         <details v-if="phase === 'verdict' && completedBout && verdictDismissed" class="result-context transcript-context">
           <summary>Prompt and scorecard for this exchange</summary>
@@ -1477,16 +1475,17 @@ onBeforeUnmount(() => {
 }
 .totals-sep { color: rgba(255, 255, 255, 0.2); }
 
-.verdict-actions { display: flex; gap: 10px; justify-content: center; }
+.verdict-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
 .action-btn {
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid rgba(255, 255, 255, 0.1);
   color: #c8ccd2;
-  padding: 11px 22px;
+  padding: 11px 18px;
   border-radius: 4px;
   font-size: 11px;
   letter-spacing: 0.35em;
   text-transform: uppercase;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 120ms;
 }

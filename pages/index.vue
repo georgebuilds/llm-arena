@@ -37,8 +37,7 @@ function toggleKey() {
   }
 }
 function saveKey() {
-  settings.setApiKey(keyDraft.value);
-  settings.persist();
+  if (!settings.saveDraft(keyDraft.value)) return;
   keyOpen.value = false;
   foley.snap();
 }

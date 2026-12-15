@@ -309,10 +309,23 @@ function extractJson(text: string): string {
   return s.trim();
 }
 
+export function formatJudgeLabel(side: Side, modelName: string, maskName?: string): string {
+  const corner = side === "left" ? "HOME" : "CHALLENGER";
+  const detail = [maskName?.trim(), corner].filter(Boolean).join(", ");
+  const name = modelName.trim();
+  return name ? `${name} (${detail})` : detail;
+}
+
 export async function judgeBout(args: JudgeArgs): Promise<JudgeResult> {
   const criteriaList = args.criteria.map((c) => `- ${c.id}: ${c.label}`).join("\n");
+  const leftLabel = args.leftLabel.trim();
+  const rightLabel = args.rightLabel.trim();
   const transcriptText = args.transcript
-    .map((t) => `[${t.side === "left" ? args.leftLabel : args.rightLabel}]: ${t.content}`)
+    .map((t) => {
+      const label = t.side === "left" ? leftLabel : rightLabel;
+      const speaker = label ? `${t.side} · ${label}` : t.side;
+      return `[${speaker}]: ${t.content}`;
+    })
     .join("\n\n");
 
   const systemPrompt = [
@@ -326,8 +339,8 @@ export async function judgeBout(args: JudgeArgs): Promise<JudgeResult> {
   const userPrompt = [
     args.topic ? `Topic: ${args.topic}` : null,
     "Participants:",
-    `- left  → ${args.leftLabel}`,
-    `- right → ${args.rightLabel}`,
+    `- left  → ${leftLabel || "left"}`,
+    `- right → ${rightLabel || "right"}`,
     "",
     "Criteria (use these exact ids as keys in scores):",
     criteriaList,
