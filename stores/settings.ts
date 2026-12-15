@@ -36,6 +36,13 @@ export const useSettingsStore = defineStore("settings", {
     setApiKey(value: string) {
       this.apiKey = value.trim();
     },
+    saveDraft(value: string): boolean {
+      const trimmed = value.trim();
+      if (!trimmed) return false;
+      this.apiKey = trimmed;
+      this.persist();
+      return true;
+    },
     persist() {
       if (typeof window === "undefined") return;
       try {
