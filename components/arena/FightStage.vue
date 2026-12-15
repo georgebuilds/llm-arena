@@ -1475,16 +1475,17 @@ onBeforeUnmount(() => {
 }
 .totals-sep { color: rgba(255, 255, 255, 0.2); }
 
-.verdict-actions { display: flex; gap: 10px; justify-content: center; }
+.verdict-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
 .action-btn {
   background: rgba(255, 255, 255, 0.03);
   border: 1px solid rgba(255, 255, 255, 0.1);
   color: #c8ccd2;
-  padding: 11px 22px;
+  padding: 11px 18px;
   border-radius: 4px;
   font-size: 11px;
   letter-spacing: 0.35em;
   text-transform: uppercase;
+  white-space: nowrap;
   cursor: pointer;
   transition: all 120ms;
 }

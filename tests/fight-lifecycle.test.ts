@@ -98,4 +98,15 @@ describe("FightStage abort lifecycle", () => {
     lifecycle.dispose();
     assert.equal(emitCalls, 1);
   });
+
+  it("wraps verdict action buttons cleanly instead of crushing or overflowing the card", () => {
+    const source = readFileSync(resolve(rootDir, "components/arena/FightStage.vue"), "utf8");
+    const actionsRule = source.match(/\.verdict-actions\s*\{([^}]*)\}/);
+    assert.ok(actionsRule, "expected .verdict-actions CSS rule");
+    assert.match(actionsRule[1], /flex-wrap\s*:\s*wrap/);
+
+    const btnRule = source.match(/\.action-btn\s*\{([^}]*)\}/);
+    assert.ok(btnRule, "expected .action-btn CSS rule");
+    assert.match(btnRule[1], /white-space\s*:\s*nowrap/);
+  });
 });
