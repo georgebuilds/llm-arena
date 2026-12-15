@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { judgeBout, streamBout } from "../composables/useBoutStream.ts";
+import { formatJudgeLabel, judgeBout, streamBout } from "../composables/useBoutStream.ts";
 
 function makeSseResponse(chunks: string[], onCancel?: () => void): Response {
   const encoder = new TextEncoder();
@@ -278,6 +278,59 @@ describe("useBoutStream", () => {
         clarity: { left: 72, right: 88 },
         persuasion: { left: 70, right: 85 },
       });
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it("preserves left and right turn identity in the judge prompt for same-model bouts", async () => {
+    const origFetch = globalThis.fetch;
+    let capturedPrompt = "";
+
+    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      capturedPrompt = body.messages?.[1]?.content ?? "";
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  winner: "left",
+                  reason: "Left stayed grounded.",
+                  scores: { clarity: { left: 82, right: 76 } },
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }) as typeof fetch;
+
+    try {
+      await judgeBout({
+        apiKey: "test-key",
+        judgeModelId: "judge-model",
+        leftLabel: "Claude Sonnet",
+        rightLabel: "Claude Sonnet",
+        topic: "Mirror match",
+        criteria: [{ id: "clarity", label: "Clarity" }],
+        transcript: [
+          { side: "left", content: "Left opening." },
+          { side: "right", content: "Right reply." },
+        ],
+        signal: new AbortController().signal,
+      });
+
+      assert.match(capturedPrompt, /\[left · Claude Sonnet\]: Left opening\./);
+      assert.match(capturedPrompt, /\[right · Claude Sonnet\]: Right reply\./);
+
+      const leftMirror = formatJudgeLabel("left", "Claude Sonnet", "Unmasked");
+      const rightMirror = formatJudgeLabel("right", "Claude Sonnet", "Unmasked");
+      assert.notEqual(leftMirror, rightMirror);
+      assert.equal(leftMirror, "Claude Sonnet (Unmasked, HOME)");
+      assert.equal(rightMirror, "Claude Sonnet (Unmasked, CHALLENGER)");
     } finally {
       globalThis.fetch = origFetch;
     }

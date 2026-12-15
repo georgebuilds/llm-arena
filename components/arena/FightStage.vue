@@ -5,7 +5,7 @@ import { boutContext, boutText, singleBoutLimit } from "~/utils/boutResult";
 import { useLoadout, type BoutRecord } from "~/stores/loadout";
 import { useSettingsStore } from "~/stores/settings";
 import { useFoley } from "~/composables/useFoley";
-import { streamBout, buildBoutSystemPrompt, judgeBout, type TurnUsage } from "~/composables/useBoutStream";
+import { streamBout, buildBoutSystemPrompt, formatJudgeLabel, judgeBout, type TurnUsage } from "~/composables/useBoutStream";
 import { BRANDS, JUDGING_CRITERIA, MASK_PROMPTS, MODELS } from "~/data/arena";
 import Helmet from "./Helmet.vue";
 
@@ -289,8 +289,8 @@ async function toVerdict(myRun: number, transcriptSource: "demo" | "live" | "mix
       const result = await judgeBout({
         apiKey,
         judgeModelId: judgeOpenrouterId.value,
-        leftLabel: leftModel.value.displayName,
-        rightLabel: rightModel.value.displayName,
+        leftLabel: formatJudgeLabel("left", leftModel.value.displayName, leftMask.value.name),
+        rightLabel: formatJudgeLabel("right", rightModel.value.displayName, rightMask.value.name),
         topic: loadout.topic,
         criteria: effectiveCriteria.value,
         transcript: messages.value.map((m) => ({ side: m.side, content: m.text })),
