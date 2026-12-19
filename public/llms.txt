@@ -38,6 +38,8 @@ At phone widths, the landing page shows a completed [scripted debate](https://ge
 
 - All bouts run client-side against the user's OpenRouter key.
 - Bout transcripts are saved per-session only; nothing is sent to our
-  servers. There is no account, no telemetry, no analytics.
+  servers. There is no account. The public site loads Passerby
+  (analytics.georgebuilds.com) for page-view analytics; your API key and
+  bout content are not sent to it.
 - The arena page is heavily interactive (drag wheels, hold buttons,
   keyboard controls) — a static snapshot will not represent the experience.
