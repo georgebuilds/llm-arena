@@ -106,6 +106,11 @@ export default defineNuxtConfig({
       ],
       script: [
         {
+          defer: true,
+          src: "https://analytics.georgebuilds.com/b.js",
+          "data-site": "bznm9w",
+        },
+        {
           key: "webapplication-jsonld",
           type: "application/ld+json",
           innerHTML: JSON.stringify(softwareApplicationJsonLd),
