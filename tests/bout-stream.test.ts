@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { formatJudgeLabel, judgeBout, streamBout } from "../composables/useBoutStream.ts";
+import { formatJudgeLabel, judgeBout, streamBout } from "../app/composables/useBoutStream.ts";
 
 function makeSseResponse(chunks: string[], onCancel?: () => void): Response {
   const encoder = new TextEncoder();

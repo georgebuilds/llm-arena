@@ -57,9 +57,9 @@ const judgeOpenrouterId = computed(() => {
 });
 const verdictTotals = computed(() => {
   let l = 0, r = 0;
-  for (const id in verdictScores.value) {
-    l += verdictScores.value[id].left;
-    r += verdictScores.value[id].right;
+  for (const score of Object.values(verdictScores.value)) {
+    l += score.left;
+    r += score.right;
   }
   return { left: l, right: r };
 });
@@ -77,8 +77,11 @@ const FALLBACK_CRITERIA: { id: string; label: string }[] = [
 const effectiveCriteria = computed(() =>
   activeCriteria.value.length ? activeCriteria.value : FALLBACK_CRITERIA
 );
+const scoreRows = computed(() => effectiveCriteria.value.map(({ id, label }) => ({
+  id, label, score: verdictScores.value[id],
+})));
 const unscoredCriteria = computed(() =>
-  effectiveCriteria.value.filter(({ id }) => !verdictScores.value[id]).map(({ id }) => id)
+  scoreRows.value.filter(({ score }) => !score).map(({ id }) => id)
 );
 
 // — Live round/turn state for the bout header —
@@ -235,7 +238,7 @@ async function streamMockBout(myRun: number) {
   for (let i = 0; i < totalTurns; i++) {
     if (!lifecycle.isActive(myRun)) return;
     const side: Side = i % 2 === 0 ? "left" : "right";
-    const text = MOCK_LINES[i % MOCK_LINES.length];
+    const text = MOCK_LINES[i % MOCK_LINES.length]!;
     draft.value = { side, text: "" };
     for (const ch of text) {
       if (!lifecycle.isActive(myRun)) return;
@@ -653,28 +656,28 @@ onBeforeUnmount(() => {
 
         <div class="verdict-stats">
           <div
-            v-for="c in effectiveCriteria"
+            v-for="c in scoreRows"
             :key="c.id"
             class="stat-row"
           >
             <div class="stat-label">{{ c.label }}</div>
-            <div v-if="verdictScores[c.id]" class="stat-bars">
+            <div v-if="c.score" class="stat-bars">
               <div class="stat-side stat-side--left">
                 <div
                   class="stat-bar"
                   :style="{
-                    width: verdictScores[c.id].left + '%',
+                    width: c.score.left + '%',
                     background: leftBrandColor,
                   }"
                 />
-                <span class="stat-num">{{ verdictScores[c.id].left }}</span>
+                <span class="stat-num">{{ c.score.left }}</span>
               </div>
               <div class="stat-side stat-side--right">
-                <span class="stat-num">{{ verdictScores[c.id].right }}</span>
+                <span class="stat-num">{{ c.score.right }}</span>
                 <div
                   class="stat-bar"
                   :style="{
-                    width: verdictScores[c.id].right + '%',
+                    width: c.score.right + '%',
                     background: rightBrandColor,
                   }"
                 />

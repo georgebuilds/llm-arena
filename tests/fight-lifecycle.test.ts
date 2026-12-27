@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { createFightLifecycle, type TimerDriver } from "../utils/fightLifecycle.ts";
+import { createFightLifecycle, type TimerDriver } from "../app/utils/fightLifecycle.ts";
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -38,7 +38,7 @@ function createFakeTimers() {
 
 describe("FightStage abort lifecycle", () => {
   it("routes every abort trigger in FightStage.vue through abortFight() instead of raw emit('abort')", () => {
-    const source = readFileSync(resolve(rootDir, "components/arena/FightStage.vue"), "utf8");
+    const source = readFileSync(resolve(rootDir, "app/components/arena/FightStage.vue"), "utf8");
     const rawEmitMatches = [...source.matchAll(/emit\((['"])abort\1\)/g)];
     assert.equal(
       rawEmitMatches.length,
@@ -100,7 +100,7 @@ describe("FightStage abort lifecycle", () => {
   });
 
   it("wraps verdict action buttons cleanly instead of crushing or overflowing the card", () => {
-    const source = readFileSync(resolve(rootDir, "components/arena/FightStage.vue"), "utf8");
+    const source = readFileSync(resolve(rootDir, "app/components/arena/FightStage.vue"), "utf8");
     const actionsRule = source.match(/\.verdict-actions\s*\{([^}]*)\}/);
     assert.ok(actionsRule, "expected .verdict-actions CSS rule");
     assert.match(actionsRule[1], /flex-wrap\s*:\s*wrap/);

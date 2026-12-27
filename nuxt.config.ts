@@ -52,8 +52,11 @@ export default defineNuxtConfig({
   // prerendered site to .output/public.
   nitro: {
     prerender: {
-      crawlLinks: true,
-      routes: ["/", "/robots.txt"],
+      // The Pages links already contain baseURL. Crawling them would pass
+      // prefixed duplicates to the sitemap generator.
+      crawlLinks: false,
+      failOnError: true,
+      routes: ["/", "/sample/", "/robots.txt", "/sitemap.xml"],
     },
   },
 

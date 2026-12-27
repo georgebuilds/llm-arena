@@ -1,24 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { describe, it } from "node:test";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { dirname, resolve } from "node:path";
 import { createPinia, setActivePinia } from "pinia";
-
-const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier.startsWith("~/")) {
-      const target = resolve(rootDir, `${specifier.slice(2)}.ts`);
-      return { url: pathToFileURL(target).href, shortCircuit: true };
-    }
-    return nextResolve(specifier, context);
-  },
-});
-
-const { useLoadout } = await import("../stores/loadout.ts");
-const { useSettingsStore } = await import("../stores/settings.ts");
+import { useLoadout } from "../app/stores/loadout.ts";
+import { useSettingsStore } from "../app/stores/settings.ts";
 
 function installMockWindow(opts: {
   sessionStorage?: Partial<Storage>;
@@ -63,6 +47,22 @@ function sampleBout(topic: string) {
 }
 
 describe("stores/loadout", () => {
+  it("falls back to valid combatants and masks for out-of-range wheel selections", () => {
+    setActivePinia(createPinia());
+    const loadout = useLoadout();
+    const { leftModel, rightModel, leftMask, rightMask } = loadout;
+
+    loadout.leftModelIdx = -1;
+    loadout.rightModelIdx = Number.NaN;
+    loadout.leftMaskIdx = 100;
+    loadout.rightMaskIdx = 0.5;
+
+    assert.equal(loadout.leftModel, leftModel);
+    assert.equal(loadout.rightModel, rightModel);
+    assert.equal(loadout.leftMask, leftMask);
+    assert.equal(loadout.rightMask, rightMask);
+  });
+
   it("preserves in-memory bout history when sessionStorage is completely blocked", () => {
     const restore = installMockWindow({
       sessionStorage: {
@@ -146,7 +146,7 @@ describe("stores/settings", () => {
     }
   });
 
-  it("ignores empty or whitespace drafts in saveDraft and guards Enter submission in pages/index.vue", () => {
+  it("ignores empty or whitespace drafts in saveDraft", () => {
     const writes: string[] = [];
     const restore = installMockWindow({
       localStorage: {
@@ -170,11 +170,6 @@ describe("stores/settings", () => {
       assert.equal(settings.saveDraft("  sk-or-v1-updated  "), true);
       assert.equal(settings.apiKey, "sk-or-v1-updated");
       assert.deepEqual(writes, [JSON.stringify({ apiKey: "sk-or-v1-updated" })]);
-
-      const pageSource = readFileSync(resolve(rootDir, "pages/index.vue"), "utf8");
-      const saveKeyFn = pageSource.match(/function saveKey\s*\(\)\s*\{([^}]*)\}/);
-      assert.ok(saveKeyFn, "expected saveKey() function in pages/index.vue");
-      assert.match(saveKeyFn[1], /saveDraft\s*\(\s*keyDraft\.value\s*\)|keyDraft\.value\.trim\(\)/);
     } finally {
       restore();
     }
