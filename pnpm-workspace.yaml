@@ -5,3 +5,6 @@ overrides:
   # DevTools is optional. pnpm 10 otherwise retains its Nuxt 3 release,
   # whose plugins require Vite 6 or 7.
   '@nuxt/devtools-onboard>@nuxt/devtools': '-'
+  # Keep older consumers within patched, same-major releases.
+  "browserslist@>=4 <4.28.7": "^4.28.7"
+  "brace-expansion@>=1 <1.1.21": "^1.1.22"
