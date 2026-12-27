@@ -54,9 +54,10 @@ test("serves prerendered Pages metadata, routes, and assets under the project pa
     expect((await request.get(path)).ok()).toBe(true);
   }
   expect((await request.get("/sample/")).status()).toBe(404);
-  const missing = await request.get("missing/");
-  expect(missing.status()).toBe(404);
-  expect(await missing.text()).toContain("Back to the arena");
+  const missing = await page.goto("missing/");
+  expect(missing?.status()).toBe(404);
+  await page.getByRole("button", { name: /Back to the arena/ }).click();
+  await expect(page).toHaveURL(baseURL!);
 });
 
 function watchHydration(page: Page) {
@@ -166,7 +167,7 @@ test("hydrates the Pages app and completes a one-round interview with a saved br
     models.map((name) => MODELS.find((model) => model.displayName === name)?.openrouterId),
   );
   expect(requests[0].messages[0].content).toContain("You are the INTERVIEWER");
-  expect(requests[0].messages[1]).toEqual({ role: "user", content: topic });
+  expect(requests[0].messages[1]).toEqual({ role: "user", content: `Interview topic: ${topic}` });
   expect(requests[1].messages[0].content).toContain("You are the INTERVIEWEE");
   expect(requests[1].messages[1].content).toContain(opening);
   expect(requests[2].messages[1].content).toContain(reply);
