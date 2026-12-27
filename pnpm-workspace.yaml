@@ -8,3 +8,7 @@ overrides:
   # Keep older consumers within patched, same-major releases.
   "browserslist@>=4 <4.28.7": "^4.28.7"
   "brace-expansion@>=1 <1.1.21": "^1.1.22"
+
+allowBuilds:
+  "@parcel/watcher": false
+  esbuild: false
