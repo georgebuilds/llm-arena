@@ -169,11 +169,12 @@ onBeforeUnmount(() => {
     <!-- API key popover -->
     <Transition name="pop">
       <div v-if="keyOpen" class="key-popover" role="dialog" aria-label="OpenRouter API key">
-        <div class="popover-eyebrow">OpenRouter API key</div>
+        <div id="key-label" class="popover-eyebrow">OpenRouter API key</div>
         <input
           ref="keyInputRef"
           v-model="keyDraft"
           type="password"
+          aria-labelledby="key-label"
           class="popover-input"
           placeholder="sk-or-v1-…"
           spellcheck="false"

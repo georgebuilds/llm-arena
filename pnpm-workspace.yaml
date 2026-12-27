@@ -1,0 +1,7 @@
+minimumReleaseAge: 1440
+strictPeerDependencies: true
+
+overrides:
+  # DevTools is optional. pnpm 10 otherwise retains its Nuxt 3 release,
+  # whose plugins require Vite 6 or 7.
+  '@nuxt/devtools-onboard>@nuxt/devtools': '-'

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { boutText } from "../utils/boutResult.ts";
+import { boutText } from "../app/utils/boutResult.ts";
 
 it("copies the exact prompt, participants, omissions and provenance with the transcript", () => {
   const text = boutText({

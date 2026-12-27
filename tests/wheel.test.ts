@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { nextTick, ref } from "vue";
-import { useArenaWheel } from "../composables/useArenaWheel.ts";
+import { useArenaWheel } from "../app/composables/useArenaWheel.ts";
 
 function installFakeRaf() {
   let now = 0;

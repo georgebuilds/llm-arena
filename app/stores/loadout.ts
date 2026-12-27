@@ -2,7 +2,7 @@
 
 import { computed, ref } from "vue";
 import { defineStore } from "pinia";
-import { BRANDS, MASKS, MODELS } from "~/data/arena";
+import { BRANDS, MASKS, MODELS } from "../data/arena.ts";
 
 export type ArenaStage = "loadout" | "briefing" | "fight";
 
@@ -171,10 +171,10 @@ export const useLoadout = defineStore("loadout", () => {
   }
 
   // — Derived —
-  const leftModel = computed(() => MODELS[leftModelIdx.value]);
-  const leftMask = computed(() => MASKS[leftMaskIdx.value]);
-  const rightModel = computed(() => MODELS[rightModelIdx.value]);
-  const rightMask = computed(() => MASKS[rightMaskIdx.value]);
+  const leftModel = computed(() => MODELS[leftModelIdx.value] ?? MODELS[0]);
+  const leftMask = computed(() => MASKS[leftMaskIdx.value] ?? MASKS[0]);
+  const rightModel = computed(() => MODELS[rightModelIdx.value] ?? MODELS[0]);
+  const rightMask = computed(() => MASKS[rightMaskIdx.value] ?? MASKS[0]);
 
   const leftBrand = computed(() => BRANDS[leftModel.value.brand]);
   const rightBrand = computed(() => BRANDS[rightModel.value.brand]);

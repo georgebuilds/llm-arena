@@ -8,14 +8,7 @@ import type { Config } from "tailwindcss";
  */
 export default {
   content: [
-    "./app.vue",
-    "./error.vue",
-    "./layouts/**/*.{vue,ts}",
-    "./pages/**/*.{vue,ts}",
-    "./components/**/*.{vue,ts}",
-    "./composables/**/*.{vue,ts}",
-    "./plugins/**/*.{vue,ts}",
-    "./stores/**/*.{vue,ts}",
+    "./app/**/*.{vue,ts}",
   ],
   darkMode: "class",
   theme: {

@@ -124,9 +124,10 @@ function commit() {
 
       <!-- Topic -->
       <section class="card card--topic">
-        <div class="card-label">Seed</div>
+        <div id="topic-label" class="card-label">Seed</div>
         <textarea
           v-model="topic"
+          aria-labelledby="topic-label"
           class="topic-input"
           placeholder="Drop the topic, prompt, or motion both fighters will work from…"
           rows="3"

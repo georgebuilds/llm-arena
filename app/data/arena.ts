@@ -47,7 +47,7 @@ export const BRANDS: Record<BrandKey, Brand> = {
   mistral:   { key: "mistral",   name: "Mistral",   color: "#ff5d00", filter: "hue-rotate(-155deg) saturate(1.8)" },
 };
 
-export const MODELS: Model[] = [
+export const MODELS: [Model, ...Model[]] = [
   { id: "gpt-4o-mini",    brand: "openai",    tier: "basic",   displayName: "GPT-4o Mini",     openrouterId: "openai/gpt-4o-mini" },
   { id: "gpt-4o",         brand: "openai",    tier: "advance", displayName: "GPT-4o",          openrouterId: "openai/gpt-4o" },
   { id: "o1",             brand: "openai",    tier: "ultra",   displayName: "o1",              openrouterId: "openai/o1" },
@@ -92,7 +92,7 @@ export const JUDGING_CRITERIA: JudgingCriterion[] = [
   { id: "wit",         label: "Wit" },
 ];
 
-export const MASKS: Mask[] = [
+export const MASKS: [Mask, ...Mask[]] = [
   { id: "unmasked",    name: "Unmasked",    description: "No persona — the model speaks as itself", color: "#8b929d" }, // grey, default
   { id: "adversary",   name: "Adversary",   description: "Challenges every premise",    color: "#ef4444" }, // red
   { id: "scholar",     name: "Scholar",     description: "Cites and reasons carefully", color: "#3b82f6" }, // blue
