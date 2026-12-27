@@ -29,7 +29,7 @@ jobs:
 
       # No `version:` here — pnpm/action-setup reads it from
       # package.json's `packageManager` field, and specifying both errors out.
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6.1.1
 
       - uses: actions/setup-node@v4
         with:
